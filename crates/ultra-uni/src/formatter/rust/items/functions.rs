@@ -1,13 +1,10 @@
 use super::WhereComma;
 use crate::{
-    formatter::{
-        LINE_WIDTH,
-        rust::{
-            Layout,
-            lists::{ItemList, ListFormat, Tactic, Trailing, tactic_within, write},
-            shape::Shape,
-            text::{first_line, is_multi_line, last_line, width},
-        },
+    formatter::rust::{
+        LINE_WIDTH, Layout,
+        lists::{ItemList, ListFormat, Tactic, Trailing, tactic_within, write},
+        shape::Shape,
+        text::{first_line, is_multi_line, last_line, width},
     },
     syntax::Node,
 };

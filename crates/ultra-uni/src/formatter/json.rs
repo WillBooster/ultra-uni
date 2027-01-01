@@ -1,31 +1,20 @@
 use std::borrow::Cow;
 
 use super::{
-    CommentContext, Doc, Formatter, Indent, LanguageFormatter, Normalized, Placement, Profile,
-    layouts, quotes::preferred_quotes,
+    CommentContext, Doc, Formatter, Indent, LanguageFormatter, Normalized, Placement, layouts,
+    normalize_quotes,
 };
 use crate::syntax::Node;
 
 pub struct Json {
-    pub profile: Profile,
     /// Adds trailing commas and removes the quotes that JSON5 does not need.
     pub json5: bool,
 }
 
-pub const JSON: Json = Json {
-    json5: false,
-    profile: Profile::Default,
-};
-pub const JSON5: Json = Json {
-    json5: true,
-    ..JSON
-};
+pub const JSON: Json = Json { json5: false };
+pub const JSON5: Json = Json { json5: true };
 
 impl LanguageFormatter for Json {
-    fn profile(&self) -> Profile {
-        self.profile
-    }
-
     fn indent(&self) -> Indent {
         Indent::Spaces(2)
     }
@@ -39,7 +28,7 @@ impl LanguageFormatter for Json {
             "object" => self.object(f, node),
             "array" => self.array(f, node),
             "pair" => self.pair(f, node),
-            _ if self.json5 => f.literal(json5_token(node, self.profile)),
+            _ if self.json5 => f.literal(json5_token(node)),
             _ => f.text(node.text()),
         }
     }
@@ -55,9 +44,7 @@ impl LanguageFormatter for Json {
     fn normalize<'a>(&self, node: Node<'a>) -> Normalized<'a> {
         match node.kind() {
             "," => Normalized::Skip,
-            "string" | "identifier" if self.json5 => {
-                Normalized::Text(json5_token(node, self.profile))
-            }
+            "string" | "identifier" if self.json5 => Normalized::Text(json5_token(node)),
             _ => Normalized::Keep,
         }
     }
@@ -66,12 +53,7 @@ impl LanguageFormatter for Json {
 impl Json {
     fn object<'a>(&self, f: &Formatter<'a>, node: Node<'a>) -> Doc {
         let pairs: Vec<Node> = node.code_children().collect();
-        let broken = match self.profile {
-            Profile::Default => node.parent().is_none_or(|parent| parent.kind() != "array"),
-            Profile::Oxfmt => pairs
-                .first()
-                .is_some_and(|pair| node.source()[node.start()..pair.start()].contains('\n')),
-        };
+        let broken = node.parent().is_none_or(|parent| parent.kind() != "array");
         let body = self.lines(f, &pairs);
         self.delimited(f, node, ["{", "}"], body, f.line(), broken)
     }
@@ -81,10 +63,7 @@ impl Json {
         let is_container = |node: &&Node| {
             matches!(node.kind(), "object" | "array") && node.code_children().next().is_some()
         };
-        let has_rows = match self.profile {
-            Profile::Default => elements.iter().filter(is_container).nth(1).is_some(),
-            Profile::Oxfmt => layouts::is_table(&elements),
-        };
+        let has_rows = elements.iter().filter(is_container).nth(1).is_some();
         let is_numeric = elements.iter().all(|element| element.kind() == "number");
         let body = if is_numeric {
             numbers(f, &elements)
@@ -188,7 +167,7 @@ pub(super) fn numbers<'a>(f: &Formatter<'a>, nodes: &[Node<'a>]) -> Doc {
 }
 
 /// The text of a key or a scalar in its JSON5 form.
-fn json5_token<'a>(node: Node<'a>, profile: Profile) -> Cow<'a, str> {
+fn json5_token(node: Node<'_>) -> Cow<'_, str> {
     let text = node.text();
     if node.kind() != "string" {
         return Cow::Borrowed(text);
@@ -197,7 +176,7 @@ fn json5_token<'a>(node: Node<'a>, profile: Profile) -> Cow<'a, str> {
     if node.field_name() == Some("key") && is_plain_name(inner) {
         return Cow::Borrowed(inner);
     }
-    Cow::Owned(preferred_quotes(text, profile.quote()))
+    Cow::Owned(normalize_quotes(text))
 }
 
 /// Whether every JSON5 parser reads `name` as a key without quotes.

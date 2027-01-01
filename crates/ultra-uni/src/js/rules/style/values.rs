@@ -1,16 +1,11 @@
-use std::collections::HashMap;
 use std::ops::ControlFlow::{Break, Continue};
 
 use super::super::super::Ctx;
 use super::super::super::ast::{Ast, F, Id, K};
-use super::super::super::scope::flag;
 use super::shape::{
-    ExpressionDistances, ExpressionParents, arrow_expression, is_call, is_in_chain, is_number,
-    is_optional_link, method_call, parameter_default, parameters, same_expression,
+    ExpressionDistances, ExpressionParents, is_call, is_number, parameter_default, parameters,
 };
-use super::{
-    AWAIT_MEMBER, GLOBAL_THIS, INDEX_CHECK, LENGTH, NULL, OBJECT_DEFAULT, Selection, UNDEFINED,
-};
+use super::{GLOBAL_THIS, LENGTH, OBJECT_DEFAULT, Selection};
 
 #[derive(Default)]
 pub(super) struct LengthContext {
@@ -22,72 +17,13 @@ impl Selection {
     pub(super) fn value(&mut self, ctx: &mut Ctx, id: Id) {
         let kind = ctx.ast.kind(id);
         match kind {
-            K::Null if self.null => null(ctx, id),
             K::Member if self.length => length(ctx, id, &self.parents, &mut self.length_context),
-            K::Await if self.await_member => await_member(ctx, id),
-            K::Binary if self.index_check => index_check(ctx, id, &mut self.index_searches),
-            K::Ident if self.undefined && ctx.is_undefined(id) => undefined(ctx, id),
             _ if self.object_default && ctx.ast.is_function(id) => object_default(ctx, id),
             _ => {}
         }
         if self.global_this && matches!(kind, K::Ident | K::ShorthandProp) {
             global_this(ctx, id);
         }
-    }
-}
-
-fn null(ctx: &mut Ctx, id: Id) {
-    let ast = ctx.ast;
-    let outer = ast.unpeel(id);
-    let Some(parent) = ast.parent(outer) else {
-        return;
-    };
-    let is_needed = match ast.kind(parent) {
-        K::LiteralType => true,
-        K::Binary => matches!(ast.operator(parent), "===" | "!=="),
-        K::Args => takes_null(ast, parent, outer),
-        _ => false,
-    };
-    if !is_needed {
-        ctx.report(
-            NULL,
-            id,
-            "Replace `null` only if the API and its callers accept `undefined`",
-        );
-    }
-}
-
-fn takes_null(ast: &Ast, list: Id, null: Id) -> bool {
-    let Some(call) = ast.parent(list) else {
-        return false;
-    };
-    if !is_call(ast, call) || ast.field(call, F::OptionalChain).is_some() {
-        return false;
-    }
-    let mut args = ast.children(list);
-    let Some(first) = args.next() else {
-        return false;
-    };
-    let second = args.next();
-    if args.next().is_some() {
-        return false;
-    }
-    if ast
-        .field(call, F::Function)
-        .is_some_and(|callee| ast.is_ident(callee, "useRef"))
-    {
-        return second.is_none();
-    }
-    let Some(method) = method_call(ast, call) else {
-        return false;
-    };
-    let is_plain = ast.kind(method.member) == K::Member;
-    let on = |name| ast.is_ident(ast.peel_types(method.object), name);
-    match method.name {
-        "create" => is_plain && on("Object") && first == null,
-        "useRef" => on("React") && second.is_none(),
-        "insertBefore" => is_plain && second == Some(null) && ast.kind(first) != K::Spread,
-        _ => false,
     }
 }
 
@@ -227,75 +163,6 @@ fn guards_value(ast: &Ast, id: Id) -> bool {
         })
 }
 
-fn await_member(ctx: &mut Ctx, id: Id) {
-    let ast = ctx.ast;
-    let member = ast
-        .parent(id)
-        .filter(|&paren| ast.kind(paren) == K::Paren && ast.field_of(paren) == F::Object)
-        .and_then(|paren| ast.parent(paren));
-    if let Some(member) = member {
-        ctx.report(
-            AWAIT_MEMBER,
-            member,
-            "Put the awaited value in a variable before you access a member",
-        );
-    }
-}
-
-fn index_check(ctx: &mut Ctx, id: Id, searches: &mut HashMap<Id, bool>) {
-    let ast = ctx.ast;
-    let (Some(left), Some(right)) = (ast.field(id, F::Left), ast.field(id, F::Right)) else {
-        return;
-    };
-    let value = ast.peel_types(right);
-    let expected = match ast.operator(id) {
-        "<" if is_number(ast, value, 0.0) => "===",
-        ">=" if is_number(ast, value, 0.0) => "!==",
-        ">" if ast.signed_number(value) == Some(-1.0) => "!==",
-        _ => return,
-    };
-    let Some(symbol) = ctx.scopes.resolve(ast.peel_types(left)) else {
-        return;
-    };
-    let symbol = &ctx.scopes.symbols[symbol];
-    let Some(call) = symbol
-        .decls
-        .first()
-        .filter(|_| symbol.flags & flag::CONST != 0)
-        .and_then(|decl| ast.field(decl.node, F::Value))
-        .filter(|&call| ast.kind(call) == K::Call)
-    else {
-        return;
-    };
-    if !*searches
-        .entry(call)
-        .or_insert_with(|| is_index_search(ast, call))
-    {
-        return;
-    }
-    let fix = ctx.replace(
-        true,
-        ast.range(left).end..ast.range(right).end,
-        format!(" {expected} -1"),
-    );
-    ctx.report_fix(
-        INDEX_CHECK,
-        id,
-        format!("Compare the index with `{expected} -1`"),
-        fix,
-    );
-}
-
-fn is_index_search(ast: &Ast, call: Id) -> bool {
-    !is_in_chain(ast, call)
-        && method_call(ast, call).is_some_and(|method| {
-            matches!(
-                method.name,
-                "indexOf" | "lastIndexOf" | "findIndex" | "findLastIndex"
-            )
-        })
-}
-
 fn object_default(ctx: &mut Ctx, function: Id) {
     let ast = ctx.ast;
     for parameter in parameters(ast, function) {
@@ -312,149 +179,6 @@ fn object_default(ctx: &mut Ctx, function: Id) {
     }
 }
 
-const OMIT_UNDEFINED: &str = "Omit `undefined` if the types and behavior stay the same";
-
-// code-gauge-allow functionNcss -- one arm per place where `undefined` can be omitted
-fn undefined(ctx: &mut Ctx, id: Id) {
-    let ast = ctx.ast;
-    let outer = ast
-        .near_ancestors(id)
-        .take_while(|&outer| ast.kind(outer) == K::Paren)
-        .last()
-        .unwrap_or(id);
-    let Some(parent) = ast.parent(outer) else {
-        return;
-    };
-    let range = ast.range(outer);
-    let after = |before: Id| ctx.replace(true, ast.range(before).end..range.end, "");
-    let fix = match ast.kind(parent) {
-        K::Return if !returns_value(ast, parent) => {
-            let keyword = ast.range(parent).start + "return".len();
-            ctx.replace(!ctx.typescript, keyword..range.end, "")
-        }
-        K::Yield if ast.token(parent, "*").is_none() => {
-            ctx.replace(true, ast.range(parent), "yield")
-        }
-        K::Arrow if arrow_expression(ast, parent) == Some(outer) => {
-            if return_type(ast, parent).is_some() {
-                return;
-            }
-            ctx.replace(!ctx.typescript, range, "{}")
-        }
-        K::Declarator => {
-            let name = ast.field(parent, F::Name);
-            let is_let = ast.parent(parent).is_some_and(|list| {
-                ast.field(list, F::Kind)
-                    .is_some_and(|kind| ast.text(kind) == "let")
-            });
-            let Some(name) = name.filter(|&name| is_let && ast.kind(name) == K::Ident) else {
-                return;
-            };
-            after(ast.field(parent, F::Type).unwrap_or(name))
-        }
-        K::AssignPattern | K::ObjectAssignPattern
-            if ast.parent_kind(parent) != K::Params && ast.field_of(outer) == F::Right =>
-        {
-            None
-        }
-        K::Args if outer == id => {
-            trailing_undefined(ctx, parent, id);
-            return;
-        }
-        K::Ternary if guarded_index(ast, parent, ast.field_of(outer)) == Some(true) => {
-            ctx.report(
-                UNDEFINED,
-                id,
-                "This index guard returns `undefined` outside the checked range",
-            );
-            return;
-        }
-        _ => return,
-    };
-    ctx.report_fix(UNDEFINED, id, OMIT_UNDEFINED, fix);
-}
-
-fn guarded_index(ast: &Ast, conditional: Id, fallback: F) -> Option<bool> {
-    let branch = match fallback {
-        F::Consequence => F::Alternative,
-        F::Alternative => F::Consequence,
-        _ => return None,
-    };
-    let read = ast.peel_types(ast.field(conditional, branch)?);
-    let test = ast.peel_types(ast.field(conditional, F::Condition)?);
-    if ast.kind(read) != K::Subscript || is_optional_link(ast, read) || ast.kind(test) != K::Binary
-    {
-        return None;
-    }
-    let object = ast.peel_types(ast.field(read, F::Object)?);
-    let (index, offset) = index_offset(ast, ast.peel_types(ast.field(read, F::Index)?))?;
-    if !is_reference_or_literal(ast, object) || !is_reference_or_literal(ast, index) {
-        return None;
-    }
-    let (low, high, inclusive) = ordered_bounds(ast, test, fallback == F::Consequence)?;
-    if same_expression(ast, index, high) {
-        return Some(ast.signed_number(low) == Some(if inclusive { offset } else { offset - 1.0 }));
-    }
-    if offset != 0.0 || !same_expression(ast, index, low) {
-        return None;
-    }
-    let (length, adjustment) = index_offset(ast, high)?;
-    Some(
-        adjustment == if inclusive { 1.0 } else { 0.0 }
-            && ast.kind(length) == K::Member
-            && !is_optional_link(ast, length)
-            && ast.property_name(length) == Some("length")
-            && same_expression(ast, object, ast.field(length, F::Object)?),
-    )
-}
-
-fn index_offset(ast: &Ast, expression: Id) -> Option<(Id, f64)> {
-    if ast.kind(expression) != K::Binary || ast.operator(expression) != "-" {
-        return Some((expression, 0.0));
-    }
-    let offset = ast.signed_number(ast.peel_types(ast.field(expression, F::Right)?))?;
-    if offset <= 0.0 || offset > 9_007_199_254_740_991.0 || offset.fract() != 0.0 {
-        return None;
-    }
-    Some((ast.peel_types(ast.field(expression, F::Left)?), offset))
-}
-
-fn is_reference_or_literal(ast: &Ast, id: Id) -> bool {
-    matches!(
-        ast.kind(id),
-        K::Ident | K::This | K::Super | K::Number | K::Str | K::True | K::False | K::Null
-    )
-}
-
-fn ordered_bounds(ast: &Ast, test: Id, invert: bool) -> Option<(Id, Id, bool)> {
-    let left = ast.peel_types(ast.field(test, F::Left)?);
-    let right = ast.peel_types(ast.field(test, F::Right)?);
-    let operator = ast.operator(test);
-    let reverse = match operator {
-        "<" | "<=" => false,
-        ">" | ">=" => true,
-        _ => return None,
-    };
-    let inclusive = matches!(operator, "<=" | ">=") != invert;
-    Some(if reverse != invert {
-        (right, left, inclusive)
-    } else {
-        (left, right, inclusive)
-    })
-}
-
-fn returns_value(ast: &Ast, id: Id) -> bool {
-    let function = ast.near_ancestors(id).find(|&outer| ast.is_function(outer));
-    function
-        .and_then(|function| return_type(ast, function))
-        .is_some_and(|annotation| {
-            let declared = ast
-                .first(annotation)
-                .map_or("", |declared| ast.text(declared));
-            !matches!(declared, "void" | "undefined")
-        })
-}
-
 pub fn return_type(ast: &Ast, function: Id) -> Option<Id> {
     ast.children(function).find(|&part| {
         ast.is(
@@ -466,93 +190,6 @@ pub fn return_type(ast: &Ast, function: Id) -> Option<Id> {
             ],
         )
     })
-}
-
-pub(super) fn parameter_defaults(ctx: &mut Ctx, list: Id) {
-    let ast = ctx.ast;
-    for parameter in ast.children(list) {
-        if let Some(value) = parameter_default(ast, parameter).map(|value| ast.peel(value))
-            && ctx.is_undefined(value)
-        {
-            // Removing the default can change the function's arity.
-            ctx.report(UNDEFINED, value, OMIT_UNDEFINED);
-        }
-        // A required parameter cannot follow an optional one.
-        if ast.kind(parameter) == K::OptionalParam {
-            break;
-        }
-    }
-}
-
-fn trailing_undefined(ctx: &mut Ctx, args: Id, id: Id) {
-    let ast = ctx.ast;
-    let Some(call) = ast.parent(args).filter(|&call| is_call(ast, call)) else {
-        return;
-    };
-    let before = std::iter::successors(ast.previous(id), |&at| ast.previous(at));
-    let mut after = std::iter::successors(ast.next(id), |&at| ast.next(at));
-    let is_named = |at: &Id| ast.nodes[*at].named;
-    // One finding covers all trailing arguments.
-    let is_first = !before
-        .into_iter()
-        .find(is_named)
-        .is_some_and(|before| ctx.is_undefined(before));
-    if !is_first || !after.all(|after| !is_named(&after) || ctx.is_undefined(after)) {
-        return;
-    }
-    let Some(callee) = ast.field(call, F::Function) else {
-        return;
-    };
-    let name = match ast.kind(callee) {
-        K::Ident => ast.text(callee),
-        K::Member => ast.property_name(callee).unwrap_or(""),
-        _ => "",
-    };
-    let is_bind = name == "bind" && ast.kind(callee) == K::Member;
-    if name.starts_with("set")
-        || needs_undefined(name)
-        || is_bind && ast.first(args) != ast.children(args).last()
-    {
-        return;
-    }
-    ctx.report(
-        UNDEFINED,
-        id,
-        "Omit `undefined` only if the argument is optional and omission has the same effect",
-    );
-}
-
-fn needs_undefined(function: &str) -> bool {
-    matches!(
-        function,
-        "add"
-            | "createContext"
-            | "equal"
-            | "has"
-            | "include"
-            | "includes"
-            | "is"
-            | "not"
-            | "notEqual"
-            | "notPropertyVal"
-            | "notSame"
-            | "notStrictEqual"
-            | "property"
-            | "propertyVal"
-            | "push"
-            | "ref"
-            | "same"
-            | "strictEqual"
-            | "strictNotSame"
-            | "strictSame"
-            | "toBe"
-            | "toContain"
-            | "toContainEqual"
-            | "toEqual"
-            | "toHaveBeenCalledWith"
-            | "unshift"
-            | "useRef"
-    )
 }
 
 fn global_this(ctx: &mut Ctx, id: Id) {

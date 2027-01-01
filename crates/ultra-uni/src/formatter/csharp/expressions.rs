@@ -16,12 +16,6 @@ const MAX_ROWS: usize = 32;
 /// The width of the values that fill the lines of a list instead of having a line each.
 const SHORT_VALUE: usize = 16;
 
-/// How many columns the members of a new object take at most to stay on one line.
-const SHORT_OBJECT: usize = 50;
-
-/// How many clauses a query has at most on one line.
-const SHORT_QUERY: usize = 3;
-
 /// `node`, if it is one of the expressions that need more than spaces between their parts.
 // code-gauge-allow functionNcss -- one arm per kind of node
 pub fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
@@ -54,7 +48,7 @@ pub fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
         "switch_expression" => switch(f, node),
         "switch_expression_arm" => switch_arm(f, node),
         "recursive_pattern" => recursive_pattern(f, node),
-        "property_pattern_clause" => braced_list(f, node, false, false),
+        "property_pattern_clause" => braced_list(f, node, false),
         "positional_pattern_clause" => plain_list(f, node, ["(", ")"]),
         "list_pattern" => list_pattern(f, node),
         "collection_expression" => collection(f, node),
@@ -259,13 +253,6 @@ fn creation<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     f.concat([head, f.group(f.concat([f.line(), f.node(initializer)]))])
 }
 
-/// Whether the values are the members of an object.
-fn is_object(node: Node) -> bool {
-    node.code_children()
-        .next()
-        .is_some_and(|value| value.kind() == "assignment_expression")
-}
-
 /// Whether `node` has the arguments of one `Add`, as `{ 1, "a" }` in a dictionary has. The grammar
 /// accepts a comma after the last one, but compilers do not.
 fn is_element(node: Node) -> bool {
@@ -293,9 +280,6 @@ fn initializer<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     if values.is_empty() && !f.has_dangling_comments(node) {
         return f.text("{ }");
     }
-    if is_object(node) {
-        return braced_list(f, node, !is_element(node), true);
-    }
     let is_table = values.iter().all(|value| value.kind() == node.kind());
     if fills_lines(f, node, &values) && (!is_table || values.len() > MAX_ROWS) {
         return f.concat([
@@ -310,7 +294,7 @@ fn initializer<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         && values
             .iter()
             .all(|row| row.code_children().next().is_some());
-    let list = braced_list(f, node, !is_element(node), false);
+    let list = braced_list(f, node, !is_element(node));
     if has_rows {
         f.concat([f.break_parent(), list])
     } else {
@@ -318,9 +302,8 @@ fn initializer<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     }
 }
 
-/// `{ A, B }` from the parts of `node` after its opening brace. `is_object` tells whether only a
-/// short one stays on one line.
-fn braced_list<'a>(f: &Formatter<'a>, node: Node<'a>, adds_comma: bool, is_object: bool) -> Doc {
+/// `{ A, B }` from the parts of `node` after its opening brace.
+fn braced_list<'a>(f: &Formatter<'a>, node: Node<'a>, adds_comma: bool) -> Doc {
     let nodes = parts(node).skip_while(|part| part.kind() != "{").skip(1);
     let nodes = nodes.take_while(|part| part.kind() != "}");
     let items = items(f, node, nodes, adds_comma);
@@ -328,8 +311,7 @@ fn braced_list<'a>(f: &Formatter<'a>, node: Node<'a>, adds_comma: bool, is_objec
         return declarations::block(f, node, None);
     }
     let content = f.concat(items);
-    let is_long = is_object && !f.is_within(content, SHORT_OBJECT)
-        || texts::separates(&node.code_children().collect::<Vec<_>>());
+    let is_long = texts::separates(&node.code_children().collect::<Vec<_>>());
     f.concat([
         if is_long { f.break_parent() } else { f.empty() },
         f.text("{"),
@@ -399,7 +381,7 @@ fn item_doc<'a>(f: &Formatter<'a>, nodes: &[Node<'a>]) -> Doc {
 /// `new { … }` or `value with { … }`
 fn object<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let head = join_pieces(f, parts(node).take_while(|part| part.kind() != "{"));
-    let list = braced_list(f, node, true, true);
+    let list = braced_list(f, node, true);
     f.concat([head, f.group(f.concat([f.line(), list]))])
 }
 
@@ -525,7 +507,7 @@ fn cells<'a>(f: &Formatter<'a>, node: Node<'a>, values: &[Node<'a>]) -> Doc {
 /// `value switch { … }`
 fn switch<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let head = join_pieces(f, parts(node).take_while(|part| part.kind() != "{"));
-    let arms = braced_list(f, node, true, false);
+    let arms = braced_list(f, node, true);
     if node.code_children().nth(1).is_none() {
         return f.concat([head, f.space(), arms]);
     }
@@ -542,16 +524,14 @@ fn switch_arm<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     f.group(assign(f, left, value))
 }
 
-/// The clauses of a query, on a line each if they do not fit or are many.
+/// The clauses of a query, on a line each if they do not fit.
 fn query<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let mut docs = Vec::new();
-    let mut count = 0;
     for clause in parts(node) {
         let follows_into = !clause.is_named() || clause.kind() == "identifier";
         if !docs.is_empty() {
             docs.push(if follows_into { f.space() } else { f.line() });
         }
-        count += usize::from(!follows_into);
         docs.push(part(f, clause));
     }
     let clauses = f.concat(docs);
@@ -568,11 +548,7 @@ fn query<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     } else {
         f.indent(clauses)
     };
-    if count > SHORT_QUERY {
-        f.broken_group(clauses)
-    } else {
-        f.group(clauses)
-    }
+    f.group(clauses)
 }
 
 /// `orderby a, b descending`

@@ -20,10 +20,9 @@ test('keeps Markdown references, escapes, code spans and raw HTML', async () => 
   expect(await format('markdown', source)).toBe('## The *guide*\n\n' + text);
 });
 
-test('aligns table columns by display width and keeps the escaped pipe inside a code span', async () => {
+test('writes table cells without padding and keeps the escaped pipe inside a code span', async () => {
   const source = 'Price|Type|Menu\n:--|:-:|--:\n¥100|soup|今日\n`a\\|b`|tea|A';
-  const expected =
-    '| Price  | Type | Menu |\n| :----- | :--: | ---: |\n| ¥100   | soup | 今日 |\n| `a\\|b` | tea  |    A |\n';
+  const expected = '| Price | Type | Menu |\n| :-- | :-: | --: |\n| ¥100 | soup | 今日 |\n| `a\\|b` | tea | A |\n';
   expect(await format('markdown', source)).toBe(expected);
   expect(await format('markdown', expected)).toBe(expected);
 });

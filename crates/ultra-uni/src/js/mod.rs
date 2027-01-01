@@ -149,7 +149,6 @@ pub(crate) fn check<'a>(
         flow: &flow,
         guards: &guards,
         typescript: language != "javascript",
-        is_module,
         is_script: !is_module && is_script(&ast, &scopes),
         quote: ast.quote(),
         findings: Vec::new(),
@@ -181,7 +180,6 @@ struct Ctx<'a, 'b> {
     flow: &'b Flow,
     guards: &'b Guards,
     typescript: bool,
-    is_module: bool,
     /// Whether other files may use the top-level names, because the file is no module or program.
     is_script: bool,
     /// The quotation mark of the strings in the file.

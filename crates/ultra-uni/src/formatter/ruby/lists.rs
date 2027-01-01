@@ -162,9 +162,26 @@ pub fn is_optional_comma(comma: Node) -> bool {
         .is_some_and(|node| matches!(node.kind(), ")" | "]" | "}"))
 }
 
-/// Elements without brackets, each on its own line below the first one if they do not fit.
+/// Elements without brackets, each on its own line below the first one if they do not fit. Only for
+/// elements after a keyword, because the column of elements after a name changes with the name.
 pub fn aligned<'a>(f: &Formatter<'a>, elements: &[Node<'a>]) -> Doc {
     f.group(f.align_here(separated(f, elements, false)))
+}
+
+/// Elements without brackets, all but the first one indented on lines of their own if they do not fit.
+pub fn continued<'a>(f: &Formatter<'a>, elements: &[Node<'a>]) -> Doc {
+    let Some((&first, rest)) = elements.split_first() else {
+        return f.empty();
+    };
+    if rest.is_empty() {
+        return f.node(first);
+    }
+    let rest = separated(f, rest, false);
+    f.group(f.concat([
+        f.node(first),
+        f.text(","),
+        f.indent(f.concat([f.line(), rest])),
+    ]))
 }
 
 pub fn parameters<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {

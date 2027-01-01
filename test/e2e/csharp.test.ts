@@ -141,8 +141,9 @@ test('formats C# the same however it was laid out', async () => {
 
 test('wraps a call in a conditional arm when layouts disagree outside the arm', async () => {
   const source = readFileSync(path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'nlog-MruCache.cs'), 'utf8');
-  expect(await format(source)).toContain(
-    'new ConcurrentDictionary<TKey, MruCacheItem>(\n                concurrencyLevel: 1,\n                capacity: maxCapacity / 4'
+  // The name makes the call wider than a line.
+  expect(await format(source.replaceAll('maxCapacity', 'maximumCapacityOfTheCache'))).toContain(
+    'new ConcurrentDictionary<TKey, MruCacheItem>(\n                concurrencyLevel: 1,\n                capacity: maximumCapacityOfTheCache / 4'
   );
 });
 
@@ -267,4 +268,16 @@ void F(/* none */){G(1, // one
 `;
   expect(await format(source)).toBe(expected);
   expect(await format(expected)).toBe(expected);
+});
+
+test('keeps a query on one line however many clauses it has', async () => {
+  const source = `class A
+{
+    void F()
+    {
+        var q = from a in b where a.C orderby a.D select a.E;
+    }
+}
+`;
+  expect(await format(source)).toBe(source);
 });

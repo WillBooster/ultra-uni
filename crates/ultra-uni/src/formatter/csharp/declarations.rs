@@ -248,7 +248,6 @@ fn constraints<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 fn arrow<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     match parts(node).nth(1) {
         Some(value) if calls::is_chain(value) && !starts_with_comment_line(f, value) => {
-            // The calls are easier to see below the head than beside it.
             layouts::assign(f, f.text("=>"), f.node(value), ValueLayout::Below)
         }
         Some(value) => f.group(expressions::assign(f, f.text("=>"), value)),
