@@ -96,10 +96,10 @@ impl<'s> Builder<'s> {
         }
     }
 
-    fn leaf(&mut self, range: Range<usize>, is_named: bool, is_comment: bool) {
-        // Some grammars have tokens for line breaks.
-        let is_blank = self.code[range.clone()].trim_start().is_empty();
-        if is_blank || range.start < self.outline.end as usize {
+    fn leaf(&mut self, mut range: Range<usize>, is_named: bool, is_comment: bool) {
+        // Some grammars have tokens for line breaks, or that start with one.
+        range.start = range.end - self.code[range.clone()].trim_start().len();
+        if range.is_empty() || range.start < self.outline.end as usize {
             return;
         }
         if range.start >= self.line_end || self.outline.lines.is_empty() {

@@ -114,6 +114,10 @@ test('reports an error before a conditional directive once', async () => {
   expect(await syntaxErrors('c', source)).toEqual([{ line: 2, message: 'Unexpected 1 before b' }]);
 });
 
+test('reports a stray bracket in a file without any other token', async () => {
+  expect(await syntaxErrors('cpp', '\n}\\\n')).not.toEqual([]);
+});
+
 async function syntaxErrors(language: string, source: string): Promise<{ line: number; message: string }[]> {
   const { body } = await call('lint', language, source);
   const { result } = body as { result: { rule: string; message: string; start: { line: number } }[] };
