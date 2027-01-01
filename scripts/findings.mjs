@@ -1,5 +1,7 @@
 import { groupBy } from './groupBy.mjs';
 
+// A name is hard to spot in a longer line, and searching a minified line for every finding takes quadratic time.
+const maxSearchedLine = 200;
 const quoted = /`([^`]+)`|'([^']+)'/gu;
 
 /** Keep what the output needs of each finding, so that the sources can be released. */
@@ -47,6 +49,7 @@ function quotedNames(message) {
 /** Whether the finding starts at the first code of its line or at a name that occurs there once. */
 function hasObviousColumn(line, index, names) {
   if (line.search(/\S/u) === index) return true;
+  if (line.length > maxSearchedLine) return false;
   return names.some((name) => line.indexOf(name) === index && line.lastIndexOf(name) === index);
 }
 
