@@ -391,7 +391,7 @@ pub(crate) fn is_identifier(kind: &str) -> bool {
 
 /// Whether the node is Zig's `bitpack` before a container. The grammar parses this keyword as an
 /// identifier, unlike `packed`, because it also serves as a name elsewhere.
-fn is_zig_layout(node: Node, text: &str) -> bool {
+pub(crate) fn is_zig_layout(node: Node, text: &str) -> bool {
     text == "bitpack"
         && (node.parent())
             .and_then(|parent| parent.child_by_field_name("layout"))
