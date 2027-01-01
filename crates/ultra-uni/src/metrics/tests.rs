@@ -166,6 +166,7 @@ fn counts_explicit_input_slots_in_declarations() {
         ("cpp", "int T::f(int a, int b) { return a+b; }"),
         ("csharp", "class T { int f(int a, params int[] b) => a; }"),
         ("dart", "class T { int f(int x, {int y = 2}) => x; }"),
+        ("dunlin", "fn f(a: Nat, b: Nat) -> Nat { a + b }"),
         ("go", "package p\nfunc (p T) f(a, b int) {}\n"),
         ("haskell", "f x y = x + y\n"),
         ("java", "class T { void f(T this, int a, int... b) {} }"),

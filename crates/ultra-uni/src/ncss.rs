@@ -241,6 +241,8 @@ fn is_statement_by_context(current: &Step, cursor: &TreeCursor, path: &[Step]) -
         ("interface_type", "method_elem" | "type_elem") => {
             matches!(ancestor(2), "type_spec" | "type_alias")
         }
+        // Dunlin's parameters have the same kind as the fields of a structure.
+        ("struct_declaration", "field") => true,
         // The fields of a Zig container, and not the names of an enumeration.
         (kind, "container_field") => kind != "enum_declaration",
         // Dart's `int f() => 1`, whose expression is the one statement that braces would hold.

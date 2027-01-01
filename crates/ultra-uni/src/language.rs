@@ -9,6 +9,7 @@ pub const LANGUAGE_IDS: &[&str] = &[
     "csharp",
     "css",
     "dart",
+    "dunlin",
     "go",
     "graphql",
     "haskell",
@@ -163,6 +164,7 @@ pub fn resolve(id: &str) -> Option<LanguageSpec> {
         "cpp" => (Some(tree_sitter_cpp::LANGUAGE.into()), Some(&CPP)),
         "csharp" => (Some(tree_sitter_c_sharp::LANGUAGE.into()), Some(&CSHARP)),
         "dart" => (Some(tree_sitter_dart::LANGUAGE.into()), Some(&DART)),
+        "dunlin" => (Some(tree_sitter_dunlin::LANGUAGE.into()), Some(&DUNLIN)),
         "go" => (Some(tree_sitter_go::LANGUAGE.into()), Some(&GO)),
         "haskell" => (Some(tree_sitter_haskell::LANGUAGE.into()), Some(&HASKELL)),
         "html" | "vue" => (Some(tree_sitter_html::LANGUAGE.into()), None),
@@ -486,6 +488,38 @@ const DART: Profile = Profile {
         "yield_statement",
         "yield_each_statement",
         "labeled_statement",
+    ],
+    ..BASE
+};
+
+const DUNLIN: Profile = Profile {
+    functions: &[
+        "function_declaration",
+        "view_declaration",
+        "action_declaration",
+        "invariant_declaration",
+        "terminal_declaration",
+    ],
+    branches: &["if_expression"],
+    switches: &["match_expression"],
+    cases: &["match_arm"],
+    pattern_cases: &["match_arm"],
+    statement_lists: &["block"],
+    statements: &[
+        "struct_declaration",
+        "enum_declaration",
+        "machine_declaration",
+        "state_field",
+        "function_declaration",
+        "view_declaration",
+        "action_declaration",
+        "invariant_declaration",
+        "terminal_declaration",
+        "requires_clause",
+        "ensures_clause",
+        "let_binding",
+        "next_block",
+        "match_arm",
     ],
     ..BASE
 };

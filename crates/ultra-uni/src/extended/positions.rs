@@ -358,6 +358,29 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
                 yield_statement,
             ],
         },
+        "dunlin" => roles! {
+            Write => [
+                field.name, let_binding.name, pattern.binding, state_field.name,
+            ],
+            Inherit => [
+                parenthesized_expression,
+            ],
+            Other => [
+                action_declaration.name, enum_declaration.name, field_expression.field,
+                field_initializer.name, function_declaration.name, invariant_declaration.name,
+                machine_declaration.name, match_arm.pattern, pattern.tag, qualified_identifier.name,
+                qualified_identifier.scope, record_expression.type, struct_declaration.name,
+                type.name, variant.name, view_declaration.name,
+            ],
+            Read => [
+                arguments, binary_expression.left, binary_expression.right, block.value,
+                call_expression.function, call_expression.receiver, ensures_clause.condition,
+                field_expression.value, field_initializer.value, if_expression.condition,
+                let_binding.value, list_expression, match_arm.value, match_expression.value,
+                record_expression.base, requires_clause.condition, state_field.value,
+                unary_expression.operand,
+            ],
+        },
         "go" => roles! {
             Write => [
                 assignment_statement.left, const_spec.name, parameter_declaration.name,
@@ -750,6 +773,7 @@ mod tests {
             ("cpp", tree_sitter_cpp::NODE_TYPES),
             ("csharp", tree_sitter_c_sharp::NODE_TYPES),
             ("dart", tree_sitter_dart::NODE_TYPES),
+            ("dunlin", tree_sitter_dunlin::NODE_TYPES),
             ("go", tree_sitter_go::NODE_TYPES),
             ("haskell", tree_sitter_haskell::NODE_TYPES),
             ("java", tree_sitter_java::NODE_TYPES),

@@ -559,9 +559,9 @@ dependencies = [
 
 [[package]]
 name = "tree-sitter-language"
-version = "0.1.8"
+version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ca0d1bf6fdd806e43ae5198f82f527056d359def39e54e67a0f478ac09dac081"
+checksum = "d0af592be68c579aa78a16846bd19422978c3c52e438523d45ff5d1bff1f9d4a"
 
 [[package]]
 name = "ultra-uni"
@@ -586,6 +586,7 @@ dependencies = [
  "willbooster-tree-sitter-c-sharp",
  "willbooster-tree-sitter-cpp",
  "willbooster-tree-sitter-dart",
+ "willbooster-tree-sitter-dunlin",
  "willbooster-tree-sitter-embedded-template",
  "willbooster-tree-sitter-go",
  "willbooster-tree-sitter-haskell",
@@ -745,6 +746,15 @@ name = "willbooster-tree-sitter-dart"
 version = "40.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "76158d24ccff852c92e8c8e31f1e52dd84a5d0f9d02568aaa9adc6e622b2da80"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "willbooster-tree-sitter-dunlin"
+version = "0.1.1"
+source = "git+https://github.com/WillBooster/tree-sitter-dunlin?tag=v0.1.1#1cdea03c508cccf8fc452d23e71f3a2226713408"
 dependencies = [
  "cc",
  "tree-sitter-language",
