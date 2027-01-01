@@ -315,6 +315,15 @@ class SemVer {`,
       })) {
         assert.equal(new SemVer('1.2.3').diff(other), expected);
       }
+      for (const [left, right, expected] of [
+        ['1.2.3-a.1', '1.2.3-a.2', 'prerelease'],
+        ['1.2.3-a.1', '1.2.3-b.1', 'prerelease'],
+        ['1.2.3+x.1', '1.2.3+x.2', 'build'],
+        ['1.2.3+x.1', '1.2.3+y.1', 'build'],
+      ]) {
+        assert.equal(new SemVer(left).diff(right), expected);
+        assert.equal(new SemVer(left).diff(new SemVer(right)), expected);
+      }
       // oxlint-disable-next-line unicorn/no-null -- the prompt asks for null
       assert.equal(new SemVer('1.2.3-a+x').diff('1.2.3-a+x'), null);
       assert.deepEqual(
