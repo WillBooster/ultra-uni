@@ -175,7 +175,7 @@ fn reports_handlers_that_discard_the_error() {
         ),
         (
             "cpp",
-            "void f(std::exception_ptr b) {\n  try { a(); } catch (...) {}\n  try { a(); } catch (const std::exception& e) {\n  }\n}\n",
+            "void f(std::exception_ptr b) {\n  c([](std::exception_ptr b) { try { a(); } catch (...) {} });\n  try { a(); } catch (const std::exception& e) {\n  }\n}\n",
             &[2, 3],
         ),
         (
@@ -247,8 +247,8 @@ fn reports_handlers_that_discard_the_error() {
         assert_lines(language, source, SWALLOWED, expected);
     }
     for language in ["javascript", "typescript", "tsx"] {
-        let source = "try { a() } catch {}\ntry { a() } catch (e) {\n  ;\n} finally { b() }\ntry { const b = await a(); await c(b); d(b) } catch {}\n";
-        assert_lines(language, source, "no-empty", &[1, 2, 5]);
+        let source = "try { a() } catch {}\ntry { a() } catch (e) {\n  ;\n} finally { b() }\ntry { const b = await a(); await c(b); d(b) } catch {}\nlet e;\ntry { e = JSON.parse(a) } catch {}\ntry { if (a) b() } catch {}\ntry { c[a] = b() } catch {}\nd(c);\ntry { f = b.f() } catch {}\nf = 1;\n";
+        assert_lines(language, source, "no-empty", &[1, 2, 5, 7, 8, 9, 11]);
     }
 }
 
@@ -265,7 +265,7 @@ fn accepts_handlers_that_say_why_they_discard_the_error() {
         ),
         (
             "cpp",
-            "void A::CloseQuietly(b* c) noexcept {\n  try { a(); } catch (...) {}\n}\n",
+            "void A::CloseQuietly(b* c) noexcept {\n  try { a(); } catch (...) {}\n  b([](int c) { try { a(); } catch (...) {} });\n}\nauto swallow = [](auto b) { try { a(); } catch (...) {} };\n",
         ),
         (
             "dart",
@@ -339,10 +339,15 @@ fn accepts_handlers_that_say_why_they_discard_the_error() {
         "let a = {};\ntry {\n  a = JSON.parse(b);\n} catch {}\nc(a);\n",
         "function a(b) {\n  if (b) {\n    try {\n      b = JSON.parse(b);\n    } catch {}\n    c(b);\n  }\n}\n",
         "try {\n  a.b = String(a.b);\n} catch {}\nc(a);\n",
+        "try {\n  a.b = read();\n} catch {}\nc(a.b);\n",
+        "let a = {};\ntry {\n  a = read();\n} catch {}\na = b(a);\n",
+        "let a = false;\ntry {\n  b({ get c() { a = true } });\n} catch {}\nd(a);\n",
+        "for (const a of b) {\n  try {\n    c(a);\n    return;\n  } catch {}\n}\nd();\n",
         "// Ignore errors.\ntry { a() } catch {}\ntry { b() } catch {}\ntry { c() } catch {}\n",
         "let a;\ntry {\n  const b = read();\n  if (b) {\n    a = b;\n  }\n} catch {}\nc(a);\n",
         "function a() {\n  try {\n    return new XMLHttpRequest();\n  } catch {}\n}\n",
         "const closeQuietly = () => {\n  try { a() } catch {}\n};\n",
+        "exports.tryClose = function () {\n  try { a() } catch {}\n};\n",
         "const a = { closeQuietly: function () {\n  try { a() } catch {}\n} };\n",
         "class A {\n  closeQuietly = () => {\n    try { a() } catch {}\n  };\n}\n",
         "function closeQuietly(a) {\n  try {\n    a.close();\n  } catch {}\n}\n",

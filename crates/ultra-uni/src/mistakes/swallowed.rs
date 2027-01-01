@@ -85,6 +85,7 @@ const POLICIES: &[&str] = &[
     "throw",
     "no-op",
     "never fail",
+    "never raise",
     "invalid",
     "return none",
     "returns none",
@@ -271,64 +272,103 @@ impl Handler<'_> {
             || says(&documentation(file, self.node), POLICIES)
     }
 
-    /// Whether the code expects the error, or the `try` block does more than call functions. After an
-    /// assignment or a `return`, the value that remains can say that there was an error.
+    /// Whether the code expects the error, or the value that remains after it shows that there was one,
+    /// as in `let a; try { a = read(); } catch {} if (!a) { … }`.
     fn can_be_intended(&self, file: File) -> bool {
         let Some(tried) = self.tried else {
             return false;
         };
-        let statements: Vec<Node> = code_children(tried)
-            .into_iter()
-            .filter(|child| child.end_byte() <= self.node.start_byte())
-            .collect();
         // `fail()` after a call says that the code expects to get to the handler, as in a test.
-        let fails = statements.last().is_some_and(|last| {
-            ["fail(", "Fail(", "unreachable("]
-                .iter()
-                .any(|call| file.text(*last).contains(call))
-        });
+        let fails = code_children(tried)
+            .into_iter()
+            .rfind(|child| child.end_byte() <= self.node.start_byte())
+            .is_some_and(|last| {
+                ["fail(", "Fail(", "unreachable("]
+                    .iter()
+                    .any(|call| file.text(last).contains(call))
+            });
         fails
             || throws(tried)
-            || !statements.last().is_some_and(|last| is_call(*last))
-            || !statements
-                .iter()
-                .all(|it| is_call(*it) || is_local_declaration(*it))
+            || returns_value(tried)
+            || leaves(tried) && continues(statement_of(tried))
+            || self.keeps_value(file, tried)
+    }
+
+    /// Whether the block assigns something that later code reads, or converts a value in place, as in
+    /// `a.b = JSON.parse(a.b)`, which leaves the original after an error.
+    fn keeps_value(&self, file: File, tried: Node) -> bool {
+        let mut keeps = false;
+        let mut count = 0;
+        walk(tried, |node, _| {
+            count += 1;
+            let kind = node.kind();
+            let is_assignment = (kind.contains("assignment") || kind == "update_expression")
+                && node.start_byte() < self.node.start_byte();
+            if is_assignment
+                && let Some(target) =
+                    field(node, &["left", "argument"]).or_else(|| node.named_child(0))
+            {
+                let text = file.text(target);
+                let value = &file.code[target.end_byte()..node.end_byte()];
+                // `[a, b]`, `(a, b)` and `a, b` have several targets, but `a[b]` is one.
+                let is_list = matches!(
+                    target.kind(),
+                    "array_pattern"
+                        | "object_pattern"
+                        | "pattern_list"
+                        | "tuple_pattern"
+                        | "left_assignment_list"
+                );
+                keeps |= mentions(value, text)
+                    || if is_list {
+                        text.split(|c: char| !c.is_alphanumeric() && c != '_')
+                            .any(|name| !name.is_empty() && is_read_after(file, self.node, name))
+                    } else {
+                        is_read_after(file, self.node, text)
+                    };
+            }
+            !keeps && count < MAX_NODES
+        });
+        keeps
     }
 }
 
 /// The name of a function, or of the variable or property that holds it. C and C++ nest the name in
 /// declarators, and Dart has the signature before the body.
 fn name_of(function: Node) -> Option<Node> {
-    let owner = function.parent().filter(|owner| {
-        ["value", "right"]
-            .iter()
-            .any(|field| owner.child_by_field_name(field) == Some(function))
-    });
+    let owned = || {
+        let owner = function.parent()?;
+        (field(owner, &["value", "right"]) == Some(function))
+            .then(|| field(owner, &["name", "key", "property", "left", "declarator"]))
+            .flatten()
+    };
+    let declared = || {
+        // The `declarator` of a lambda holds its parameters.
+        (function.kind() == "function_definition")
+            .then(|| function.child_by_field_name("declarator"))
+            .flatten()
+    };
+    let signature = || {
+        function
+            .prev_named_sibling()
+            .filter(|it| it.kind().contains("signature"))
+    };
     let mut node = function
         .child_by_field_name("name")
-        .or_else(|| function.child_by_field_name("declarator"))
-        .or_else(|| {
-            let owner = owner?;
-            ["name", "key", "property", "left"]
-                .iter()
-                .find_map(|field| owner.child_by_field_name(field))
-        })
-        .or_else(|| {
-            function
-                .prev_named_sibling()
-                .filter(|it| it.kind().contains("signature"))
-        })?;
-    while let Some(inner) = ["declarator", "name"]
-        .iter()
-        .find_map(|field| node.child_by_field_name(field))
-        .or_else(|| {
-            node.named_child(0)
-                .filter(|it| it.kind().contains("signature"))
-        })
-    {
+        .or_else(declared)
+        .or_else(owned)
+        .or_else(signature)?;
+    while let Some(inner) = field(node, &["declarator", "name", "property"]).or_else(|| {
+        node.named_child(0)
+            .filter(|it| it.kind().contains("signature"))
+    }) {
         node = inner;
     }
     Some(node)
+}
+
+fn field<'a>(node: Node<'a>, names: &[&str]) -> Option<Node<'a>> {
+    names.iter().find_map(|name| node.child_by_field_name(name))
 }
 
 /// The comments above a `try` statement and in its block.
@@ -416,6 +456,20 @@ fn is_scope(kind: &str) -> bool {
     .any(|scope| kind.contains(scope))
 }
 
+/// Whether success returns a value, so that the caller sees none after an error.
+fn returns_value(tried: Node) -> bool {
+    let mut found = false;
+    let mut count = 0;
+    walk(tried, |node, _| {
+        count += 1;
+        let kind = node.kind();
+        found |= matches!(kind, "return_statement" | "return_expression" | "return")
+            && node.named_child_count() > 0;
+        !found && !is_scope(kind) && count < MAX_NODES
+    });
+    found
+}
+
 fn throws(tried: Node) -> bool {
     let mut found = false;
     let mut count = 0;
@@ -434,34 +488,47 @@ fn throws(tried: Node) -> bool {
     found
 }
 
-/// Whether `statement` calls a function and discards its result.
-fn is_call(statement: Node) -> bool {
-    let mut node = statement;
-    while matches!(
-        node.kind(),
-        "expression_statement" | "await_expression" | "await"
-    ) {
-        let Some(inner) = code_children(node).last().copied() else {
-            return false;
-        };
-        node = inner;
-    }
-    // Dart has no node for a call, and Ruby needs no parentheses.
-    node.kind().contains("call")
-        || node.kind().contains("invocation")
-        || matches!(node.kind(), "selector" | "identifier")
+/// Whether `tried` can leave its function or an iteration of the loop around it.
+fn leaves(tried: Node) -> bool {
+    let mut found = false;
+    let mut count = 0;
+    walk(tried, |node, _| {
+        count += 1;
+        let kind = node.kind();
+        found |= [
+            "return_statement",
+            "return_expression",
+            "break_statement",
+            "continue_statement",
+            "return",
+            "break",
+            "continue",
+        ]
+        .contains(&kind);
+        !found && !is_scope(kind) && count < MAX_NODES
+    });
+    found
 }
 
-/// Whether `statement` declares a variable that exists only in its block.
-fn is_local_declaration(statement: Node) -> bool {
-    matches!(
-        statement.kind(),
-        "lexical_declaration"
-            | "local_variable_declaration"
-            | "local_declaration_statement"
-            | "property_declaration"
-            | "declaration"
-    )
+/// Whether code runs after `statement` in its function.
+fn continues(statement: Node) -> bool {
+    std::iter::successors(Some(statement), Node::parent)
+        .take(MAX_ANCESTORS)
+        .take_while(|node| !is_scope(node.kind()))
+        .any(|node| {
+            let kind = node.kind();
+            kind.starts_with("for")
+                || kind.starts_with("while")
+                || kind.starts_with("do_statement")
+                || next_code_sibling(node).is_some_and(|next| {
+                    next.is_named()
+                        && ![
+                            "else", "catch", "except", "finally", "rescue", "ensure", "elif",
+                        ]
+                        .iter()
+                        .any(|clause| next.kind().contains(clause))
+                })
+        })
 }
 
 /// Whether the name of an error variable says that it is meant to be ignored.
@@ -558,14 +625,32 @@ fn is_read_after(file: File, handler: Node, name: &str) -> bool {
         .map_or(file.code.len(), |scope| scope.end_byte());
     let rest = file.code.get(handler.end_byte()..end).unwrap_or_default();
     let rest = &rest[..rest.floor_char_boundary(MAX_TEXT)];
-    let is_part = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
-    let first = rest.match_indices(name).find(|(at, _)| {
-        !rest[..*at].ends_with(is_part) && !rest[at + name.len()..].starts_with(is_part)
-    });
-    // The next handler gives the variable another error.
-    first.is_some_and(|(at, _)| {
+    let first = position_of(rest, name);
+    // An assignment right after this or the next handler gives the variable another value.
+    first.is_some_and(|at| {
         let before = &rest[line_at(rest, at).start..at];
-        !before.contains("catch") && !before.contains("rescue")
+        let after = rest[at + name.len()..].trim_start();
+        let value = &after[..after.find([';', '\n']).unwrap_or(after.len())];
+        let follows = rest[..at]
+            .trim_matches(|c: char| c.is_whitespace() || matches!(c, '}' | ';'))
+            .is_empty();
+        let is_replaced =
+            follows && value.starts_with('=') && !value.starts_with("==") && !mentions(value, name);
+        !is_replaced && !before.contains("catch") && !before.contains("rescue")
+    })
+}
+
+fn mentions(text: &str, name: &str) -> bool {
+    position_of(text, name).is_some()
+}
+
+/// Where `name` is in `text` as a whole word, other than as a member of something else or a string.
+fn position_of(text: &str, name: &str) -> Option<usize> {
+    let is_part = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
+    text.match_indices(name).map(|(at, _)| at).find(|at| {
+        let before = &text[..*at];
+        let is_other = before.ends_with(['.', '"', '\'']) && !before.ends_with("...");
+        !is_other && !before.ends_with(is_part) && !text[at + name.len()..].starts_with(is_part)
     })
 }
 
