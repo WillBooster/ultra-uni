@@ -13,7 +13,6 @@ import {
   measureExtendedFiles,
   measureFiles,
   measureSummary,
-  oxlintDiagnostics,
   summarizeFiles,
   supportedLanguages,
   syntaxTree,
@@ -32,7 +31,6 @@ const operations = {
   measureDetailed,
   measureExtended,
   measureSummary,
-  oxlintDiagnostics,
   syntaxTree,
 };
 
