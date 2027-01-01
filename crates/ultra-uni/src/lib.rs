@@ -841,9 +841,11 @@ fn diagnose(
 ) -> Result<Vec<lint::Diagnostic>, String> {
     if let Some(tree) = parse::custom_syntax(language, source) {
         let mut diagnostics = lint::custom_whitespace(language, &tree, options);
-        let problems =
-            lint::custom_problems(language, tree, |text| parse::custom_syntax(language, text));
-        diagnostics.extend(lint::syntax_errors(source, problems));
+        if options.is_enabled("syntax-error") {
+            let problems =
+                lint::custom_problems(language, tree, |text| parse::custom_syntax(language, text));
+            diagnostics.extend(lint::syntax_errors(source, problems));
+        }
         return Ok(lint::sorted(diagnostics));
     }
     let (_, written) = parse(language, source)?;
