@@ -31,7 +31,7 @@ pub(super) fn format(
         return Err(Rejection::SyntaxError);
     }
     let root = tree.root_node();
-    if cfg!(target_arch = "wasm32") && root.descendant_count() > 300_000 {
+    if super::layout_too_large(300_000, root.descendant_count()) {
         return Err(Rejection::TooLarge);
     }
     let result = render(language, source, root, profile)?;

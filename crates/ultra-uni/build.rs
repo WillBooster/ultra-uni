@@ -7,6 +7,8 @@ const UNIVERSAL: &str =
     r"\\(?:u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|u\{[0-9a-fA-F]+\}|N\{[A-Za-z0-9\x20-]+\})";
 
 fn main() {
+    #[cfg(feature = "native")]
+    napi_build::setup();
     println!("cargo:rerun-if-changed=build.rs");
     let token = r#"(?xs)\A(?: //[^\n]* | /\* .*? (?: \*/ | \z ) | "(?: \\. | [^"\\\n] )* "? | (?:u8|u|U|L)? '(?: \\. | [^'\\\n] )* '? | :: | && | \|\| | == | != | >= | <= | << | >> | %:%: | %: | \#\# | [0-9][\p{XID_Continue}'.]* | (?:[_\p{XID_Start}]|@ucn)(?:\p{XID_Continue}|@ucn)* | [\x20\t\r\x0B\x0C]+ | . )"#.replace("@ucn", UNIVERSAL);
     prefix("identifier", r"\A[_\p{XID_Start}]\p{XID_Continue}*\z");

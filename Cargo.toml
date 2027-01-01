@@ -18,5 +18,11 @@ opt-level = "s"
 [profile.release.package.willbooster-tree-sitter]
 opt-level = 2
 
+[profile.native]
+inherits = "release"
+
+[profile.native.package.ultra-uni]
+opt-level = 3
+
 [profile.test.package.willbooster-tree-sitter]
 opt-level = 2

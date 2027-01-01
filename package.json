@@ -27,6 +27,7 @@
     "scripts/declarations.mjs",
     "scripts/gauge.mjs",
     "scripts/lintOutput.mjs",
+    "scripts/native.mjs",
     "NOTICE"
   ],
   "type": "module",

@@ -8,6 +8,7 @@
 mod groups;
 mod pairs;
 mod prepared;
+pub(crate) mod project;
 pub(crate) mod units;
 pub(crate) mod wasm;
 

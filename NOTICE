@@ -18,8 +18,13 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-MIT-licensed portions of the WillBooster Tree-sitter runtime and grammars
+MIT-licensed portions of the WillBooster Tree-sitter runtime and grammars,
+napi-rs, convert_case and slab
 
+Copyright (c) 2020-present LongYinan
+Copyright (c) 2018 GitHub
+Copyright (c) 2025 rutrum
+Copyright (c) 2019 Carl Lerche
 Copyright (c) 2018 Max Brunsfeld
 Copyright (c) 2026 WillBooster Inc.
 Copyright (c) 2014 Max Brunsfeld

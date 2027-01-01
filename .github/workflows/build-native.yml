@@ -1,0 +1,74 @@
+name: Build Native
+'on':
+  pull_request: null
+  push:
+    branches: [main]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            platform: darwin-arm64
+            library: libultra_uni.dylib
+          - os: macos-15-intel
+            platform: darwin-x64
+            library: libultra_uni.dylib
+          - os: windows-latest
+            platform: win32-x64-msvc
+            library: ultra_uni.dll
+          # Build and load on glibc 2.28 so a newer runner cannot raise the minimum version.
+          - os: ubuntu-latest
+            platform: linux-x64-gnu
+            library: libultra_uni.so
+            image: quay.io/pypa/manylinux_2_28_x86_64:2026.12.19-1@sha256:70ef1f19865cfe172f19bc340a8937d119f29a00822803ae3f1880a6e5ae4de7
+            arch: x64
+          - os: ubuntu-24.04-arm
+            platform: linux-arm64-gnu
+            library: libultra_uni.so
+            image: quay.io/pypa/manylinux_2_28_aarch64:2026.12.19-1@sha256:1f465d74b21124b939ef162897c89b92d97d287e3e82480618edd5a9ae5126a6
+            arch: arm64
+          - os: ubuntu-latest
+            platform: linux-x64-musl
+          - os: ubuntu-24.04-arm
+            platform: linux-arm64-musl
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: matrix.image
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          version=$(/opt/python/cp312-cp312/bin/python -c 'import tomllib; print(tomllib.load(open("mise.toml", "rb"))["tools"]["node"])')
+          node="node-v$version-linux-${{ matrix.arch }}"
+          curl -fsSL "https://nodejs.org/dist/v$version/$node.tar.gz" | tar -xz
+          echo "$PWD/$node/bin" >> "$GITHUB_PATH"
+      - if: matrix.library
+        shell: bash
+        run: |
+          cargo build --profile native --locked -p ultra-uni --features native
+          cp "target/native/${{ matrix.library }}" ultra-uni.node
+          node scripts/smokeNative.mjs ${{ matrix.platform }}
+      # Rust musl targets default to a static CRT, which cannot produce a cdylib.
+      - if: endsWith(matrix.platform, '-musl')
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work rust:alpine@sha256:a10e64dd139b7387337c7fbe8aca31b959b57b2fd4c8ae20a02cf1d6ea424dce sh -ec '
+            apk add --no-cache build-base nodejs
+            RUSTFLAGS="-C target-feature=-crt-static" cargo build --profile native --locked -p ultra-uni --features native
+            cp target/native/libultra_uni.so ultra-uni.node
+            node scripts/smokeNative.mjs ${{ matrix.platform }}
+          '
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ultra-uni-${{ matrix.platform }}
+          path: ultra-uni.node
+          if-no-files-found: error

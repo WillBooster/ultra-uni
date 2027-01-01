@@ -2,8 +2,8 @@ import { realpathSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
 import path from 'node:path';
 
+import { engine } from '../dist/engine.js';
 import ts from '../dist/resolver.cjs';
-import { checkResolved } from '../dist/ultra_uni.js';
 
 const host = {
   ...ts.sys,
@@ -31,7 +31,7 @@ export function checkInstalled(sources, project, lint, shared) {
     };
     imports[key] = resolveImports(file, sources[key] ?? files[key], options, cache, enqueue);
   }
-  return checkResolved(sources, shared ? { project, lint } : project, shared, { files, imports });
+  return engine.checkResolved(sources, shared ? { project, lint } : project, shared, { files, imports });
 }
 
 function resolveImports(file, source, options, cache, enqueue) {

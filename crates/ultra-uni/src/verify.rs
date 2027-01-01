@@ -1,7 +1,4 @@
-use super::{
-    BTreeMap, FormatOptions, JsError, detect, diagnose, edit, format_edit, js, js_error, lint,
-    typecheck,
-};
+use super::{BTreeMap, FormatOptions, detect, edit, format_edit, js, lint, lint_source, typecheck};
 use serde::{Deserialize, Serialize};
 
 #[derive(Default, Deserialize)]
@@ -29,7 +26,7 @@ pub(super) struct Formatted {
 pub(super) fn format(
     mut files: BTreeMap<String, String>,
     options: FormatOptions,
-) -> Result<Formatted, JsError> {
+) -> Result<Formatted, String> {
     let mut diagnostics = BTreeMap::new();
     for (path, source) in &mut files {
         let findings = match detect::detect(path) {
@@ -45,8 +42,8 @@ pub(super) fn run(
     mut files: BTreeMap<String, String>,
     mut options: Options,
     declarations: Option<&typecheck::Declarations>,
-) -> Result<Results, JsError> {
-    options.lint.validate().map_err(js_error)?;
+) -> Result<Results, String> {
+    options.lint.validate()?;
     options.lint.allows_unsafe = options.fix == Some(lint::Safety::Unsafe);
     let shared = options.project.is_some() && options.fix.is_none();
     let mut lint = BTreeMap::new();
@@ -66,9 +63,7 @@ pub(super) fn run(
             *source = result.code;
             result.diagnostics
         } else {
-            let mut findings = diagnose(language, source, &options.lint)?;
-            options.lint.apply(&mut findings);
-            findings
+            lint_source(language, source, &options.lint)?
         };
         lint.insert(path.clone(), findings);
     }
@@ -79,8 +74,7 @@ pub(super) fn run(
             shared.then_some(&options.lint),
             lint,
             declarations,
-        )
-        .map_err(js_error)?,
+        )?,
         None => typecheck::Results {
             types: files
                 .keys()
@@ -97,7 +91,7 @@ fn format_file(
     language: &str,
     source: &mut String,
     mut options: FormatOptions,
-) -> Result<Vec<lint::Diagnostic>, JsError> {
+) -> Result<Vec<lint::Diagnostic>, String> {
     options.sort_package_json &= is_package_manifest(path);
     let edit = format_edit(language, source, options)?;
     *source = edit.code;

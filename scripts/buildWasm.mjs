@@ -63,7 +63,7 @@ const bindings = workerBindings();
 runTool('worker-memory', binary);
 await buildResolver(distDir);
 await bundleArgs();
-for (const helper of ['cloneData', 'functionTokens', 'oxlintDiagnostics', 'summary']) {
+for (const helper of ['cloneData', 'engine', 'functionTokens', 'oxlintDiagnostics', 'summary']) {
   fs.copyFileSync(path.join(import.meta.dirname, `${helper}.mjs`), path.join(distDir, `${helper}.js`));
 }
 for (const notice of ['typescript-LICENSE.txt', 'typescript-ThirdPartyNoticeText.txt']) {
@@ -158,16 +158,10 @@ function checked(operation) {
 }
 
 `,
-  // Reads the binary synchronously so that `require('ultra-uni')` works. The path avoids
-  // `new URL(<literal>, import.meta.url)`, which bundlers such as Next.js replace with an asset
-  // URL object that `readFileSync` rejects.
-  'node.js': `import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-import { initSync } from './ultra_uni.js';
-
-initSync({ module: readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'ultra_uni_bg.wasm')) });
+  'node.js': `import { engine } from './engine.js';
+const { detectMetricLanguage, findPreparedClones: compare } = engine;
+export const { measureGauge, ${operations.join(', ')} } = engine;
+export const findPreparedClones = (files, options) => compare(cloneData(files), options);
 `,
   // Chromium refuses to compile a module over 8 MB synchronously on the main thread, and Next.js
   // and Vite emit the binary as an asset when they see `new URL(<literal>, import.meta.url)`.
@@ -178,7 +172,7 @@ await init({ module_or_path: new URL('./ultra_uni_bg.wasm', import.meta.url) });
 };
 for (const [fileName, setup] of Object.entries(entryPoints)) {
   const bindings =
-    fileName === 'workerd.js'
+    fileName !== 'browser.js'
       ? ''
       : `import { detectMetricLanguage, findPreparedClones as compare, measureSummary } from './ultra_uni.js';
 export { measureGauge } from './ultra_uni.js';

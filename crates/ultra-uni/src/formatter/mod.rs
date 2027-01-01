@@ -903,7 +903,7 @@ fn print_node<'t>(
 }
 
 fn layout_too_large(limit: usize, nodes: usize) -> bool {
-    cfg!(target_arch = "wasm32") && nodes > limit
+    cfg!(any(target_arch = "wasm32", feature = "native")) && nodes > limit
 }
 
 /// The state of formatting one file. It derefs to [`Docs`] for the document builders.
