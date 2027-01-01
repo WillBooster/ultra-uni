@@ -428,6 +428,7 @@ fn is_type(kind: &str) -> bool {
             | "instance"
             | "interface_declaration"
             | "internal_module"
+            | "machine_declaration"
             | "mixin_declaration"
             | "mod_item"
             | "module"

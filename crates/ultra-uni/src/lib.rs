@@ -54,7 +54,7 @@ use crate::preprocessor::Recovery;
 #[wasm_bindgen(typescript_custom_section)]
 const TYPES: &str = r#"
 export type Language =
-  | 'c' | 'cpp' | 'csharp' | 'css' | 'dart' | 'go' | 'graphql' | 'haskell' | 'html' | 'java' | 'javascript' | 'json'
+  | 'c' | 'cpp' | 'csharp' | 'css' | 'dart' | 'dunlin' | 'go' | 'graphql' | 'haskell' | 'html' | 'java' | 'javascript' | 'json'
   | 'json5' | 'jsonc' | 'jsp' | 'kotlin' | 'less' | 'markdown' | 'php' | 'python' | 'ruby' | 'rust' | 'scss' | 'text' | 'tsx'
   | 'typescript' | 'vue' | 'yaml' | 'zig';
 

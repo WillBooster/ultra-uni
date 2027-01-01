@@ -216,6 +216,7 @@ test('lists the supported languages in identifier order', async () => {
       'csharp',
       'css',
       'dart',
+      'dunlin',
       'go',
       'graphql',
       'haskell',
@@ -383,6 +384,43 @@ test.each([
 ])('scores $construct as one decision path', async ({ language, source }) => {
   const { body } = await call('measure', language, source);
   expect(body).toMatchObject({ result: { cyclomaticComplexity: 2 } });
+});
+
+test('measures the contracts and members of a Dunlin machine', async () => {
+  const source = `pub struct Item { count: Nat }
+fn half(n: Nat) -> Nat
+  requires n > 0 && n < 9;
+  ensures result <= n;
+{ if n < 3 { 1 } else if n < 6 { 2 } else { 4 } }
+machine Shelf {
+  state { stock: Nat = 3, last: Option<Nat> = None }
+  action take(n: Nat) {
+    requires n <= stock;
+    let left = stock - n;
+    next { stock: left, last: Some(n) }
+  }
+  view latest() -> Nat { match last { Some(n) => n, _ => 0 } }
+  invariant bounded { stock <= 3 }
+  terminal { stock == 0 }
+}
+`;
+  expect(await call('lint', 'dunlin', source)).toMatchObject({ body: { result: [] } });
+  const { body } = await call('measure', 'dunlin', source);
+  const metrics = (body as { result: { functions: Record<string, unknown>[] } }).result;
+  const scores = metrics.functions.map(({ cognitiveComplexity, cyclomaticComplexity, ncss }) => ({
+    cognitiveComplexity,
+    cyclomaticComplexity,
+    ncss,
+  }));
+  expect(metrics).toMatchObject({ functionCount: 5, ncss: 28 });
+  expect(scores).toEqual([
+    // The conjunction in the precondition scores like one in the body.
+    { cognitiveComplexity: 4, cyclomaticComplexity: 4, ncss: 9 },
+    { cognitiveComplexity: 0, cyclomaticComplexity: 1, ncss: 4 },
+    { cognitiveComplexity: 1, cyclomaticComplexity: 2, ncss: 6 },
+    { cognitiveComplexity: 0, cyclomaticComplexity: 1, ncss: 2 },
+    { cognitiveComplexity: 0, cyclomaticComplexity: 1, ncss: 2 },
+  ]);
 });
 
 test('counts a Haskell lambda-cases expression as a function with two alternatives', async () => {

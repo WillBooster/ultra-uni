@@ -444,6 +444,7 @@ fn reports_halstead_and_available_dependency_counts() {
             "class C {int Add(int x,int y){int z=x+y;return z;}}",
         ),
         ("dart", "int add(int x,int y){final z=x+y;return z;}"),
+        ("dunlin", "fn add(x:Nat,y:Nat)->Nat{let z=x+y;z}"),
         ("go", "package p\nfunc add(x,y int) int { z:=x+y;return z }"),
         ("haskell", "add x y = let z = x+y in z\n"),
         (
