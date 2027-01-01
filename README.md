@@ -1,9 +1,19 @@
 ---
-purpose: One single tool covers all static analysis processing.
+purpose: AI coding agents finish correct edits with fewer retries and fewer tokens, in every language they work in.
 goals:
-  - Replaces oxfmt and oxlint.
-  - Covers every static analysis tool as a superset, including code-gauge.
-  - Runs in as wide a range of environments as possible, of which Cloudflare Workers is one.
+  - Every finding is a real problem; a missed problem is better than a false one.
+  - Every finding gives the location and the change needed to fix it without another lookup.
+  - Mistakes typical of AI agents are caught in every supported language.
+  - Output and formatted code cost few tokens and keep later edits small and unambiguous.
+  - Runs wherever agents run, including Cloudflare Workers.
+nonGoals:
+  - Layout or rules that only improve human readability.
+  - Output or option compatibility with oxfmt and oxlint.
+  - Replacing language compilers and type checkers.
+milestones:
+  - Agents complete a fixed set of editing tasks at least as often, with fewer total tokens, as with oxlint --format agent and oxfmt.
+  - A removed closing brace is reported within two lines in 90% of sampled TypeScript, Java and Rust files.
+  - Leftover elision comments, swallowed errors and bidirectional control characters are reported in every supported language that has them.
 ---
 
 # ultra-uni
@@ -15,7 +25,7 @@ goals:
 [![semantic-release](https://img.shields.io/badge/%20%20%F0%9F%93%A6%F0%9F%9A%80-semantic--release-e10079.svg)](https://github.com/semantic-release/semantic-release)
 [![wbfy](https://img.shields.io/badge/wbfy-22.16.3-1e90ff.svg)](https://github.com/WillBooster/shared/tree/main/packages/wbfy)
 
-All-in-one metrics, linter, and formatter for multiple languages, built for WebAssembly and Cloudflare Workers.
+Linter, formatter and metrics for AI coding agents, in one package for many languages. Runs in Node.js, Bun, browsers and Cloudflare Workers.
 
 ## Usage
 
