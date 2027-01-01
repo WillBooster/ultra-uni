@@ -13,7 +13,6 @@ nonGoals:
 milestones:
   - Agents complete a fixed set of editing tasks at least as often, with fewer total tokens, as with oxlint --format agent and oxfmt.
   - A removed closing brace is reported within two lines in 90% of sampled TypeScript, Java and Rust files.
-  - Leftover elision comments, swallowed errors and bidirectional control characters are reported in every supported language that has them.
 ---
 
 # ultra-uni
