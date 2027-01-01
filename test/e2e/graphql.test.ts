@@ -75,10 +75,10 @@ query Customers($cursor: String) {
 
 test('keeps selection, argument and value boundaries in GraphQL', async () => {
   const source =
-    'query Orders{orders(filter:{status:[PENDING SHIPPED] price:{minimum:10 maximum:20}},sortBy:CREATED_AT,first:25){id}}';
+    'query Orders{orders(filter:{status:[PENDING SHIPPED] price:{minimum:10 maximum:20} isPaid:true},sortBy:CREATED_AT,first:25){id}}';
   const output = `query Orders {
   orders(
-    filter: { status: [PENDING, SHIPPED], price: { minimum: 10, maximum: 20 } }
+    filter: { status: [PENDING, SHIPPED], price: { minimum: 10, maximum: 20 }, isPaid: true }
     sortBy: CREATED_AT
     first: 25
   ) {

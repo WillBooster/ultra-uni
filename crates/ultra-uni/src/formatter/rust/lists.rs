@@ -1,11 +1,12 @@
 //! Lists of items with separators and comments.
 
+use super::LINE_WIDTH;
 use super::{
     Layout, comments,
     shape::Shape,
     text::{first_line, is_multi_line, last_line, width},
 };
-use crate::{formatter::LINE_WIDTH, syntax::Node};
+use crate::syntax::Node;
 
 /// What is between two separators of a list in the source.
 #[derive(Default)]

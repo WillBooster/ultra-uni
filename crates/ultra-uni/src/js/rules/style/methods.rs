@@ -1,18 +1,10 @@
-use std::ops::ControlFlow::{Break, Continue};
-
 use super::super::super::Ctx;
 use super::super::super::ast::{Ast, F, Id, K};
-use super::super::super::regex::{Regex, Tok};
-use super::super::super::scope::MAX_DECLARATIONS;
-use super::super::patterns::literal_parts;
-use super::at;
 use super::shape::{
-    ExpressionDistances, MethodCall, arrow_expression, exact_arguments, is_call, is_in_chain,
-    is_logical, is_number, is_optional_link, method_call, parameter_pattern, parameters,
+    MethodCall, exact_arguments, is_call, is_in_chain, is_logical, is_optional_link, method_call,
+    parameter_pattern, parameters,
 };
-use super::{
-    APPEND, CLONE, NEW, PARAM_NAMES, QUERY, REDUCE, REPLACE_ALL, SPREAD, Selection, THIS_ARGUMENT,
-};
+use super::{CLONE, CODE_POINT, NEW, PARAM_NAMES, Selection, THIS_ARGUMENT};
 
 impl Selection {
     pub(super) fn construction(&self, ctx: &mut Ctx, id: Id) {
@@ -39,76 +31,10 @@ impl Selection {
         let Some(call) = call else {
             return;
         };
-        if self.query {
-            query(ctx, id, &call);
-        }
-        if self.spread {
-            spread(ctx, id, &call, &mut self.array_distances);
-        }
-        if self.replace_all && ast.kind(call.member) == K::Member && call.name == "replace" {
-            replace_all(ctx, id, &call, &mut self.pattern_distances);
-        }
-        if self.at && ast.kind(call.member) == K::Member {
-            at::at_call(ctx, id, &call);
-        }
         if self.this_argument {
             this_argument(ctx, id, &call);
         }
-        if self.reduce {
-            reduce(ctx, id, &call);
-        }
-        if self.append {
-            append(ctx, id, &call);
-        }
     }
-
-    pub fn regex_literal(&self, ctx: &mut Ctx, id: Id, regex: &Regex, flags: &str) {
-        let ast = ctx.ast;
-        if self.replace_all
-            && flags.contains('g')
-            && !flags.contains(['i', 'm', 's', 'd', 'y'])
-            && let Some(call) = ast.ancestors(id).nth(1)
-            // Resolving a computed method name for every literal would rescan the same key.
-            && exact_arguments(ast, call).is_some_and(|[pattern, _]| pattern == id)
-            && method_call(ast, call).is_some_and(|method| {
-                ast.kind(method.member) == K::Member && method.name == "replaceAll"
-            })
-            && regex.tokens.iter().all(|token| {
-                matches!(token.tok, Tok::Char { code, .. } if char::from_u32(code).is_some())
-            })
-        {
-            ctx.report(
-                REPLACE_ALL,
-                id,
-                "This global regular expression matches literal text",
-            );
-        }
-    }
-
-    pub(super) fn member(&self, ctx: &mut Ctx, id: Id) {
-        if self.at && ctx.ast.kind(id) == K::Subscript {
-            at::at_index(ctx, id);
-        }
-        if self.code_point && ctx.ast.kind(id) == K::Member {
-            at::code_point(ctx, id);
-        }
-    }
-}
-
-fn append(ctx: &mut Ctx, id: Id, call: &MethodCall) {
-    let ast = ctx.ast;
-    if call.name != "appendChild"
-        || ast.kind(call.member) != K::Member
-        || is_optional_link(ast, id)
-        || !exact_arguments(ast, id).is_some_and(|[node]| ast.kind(node) != K::Spread)
-    {
-        return;
-    }
-    ctx.report(
-        APPEND,
-        call.property,
-        "This call appends a child with `appendChild`",
-    );
 }
 
 fn is_enforced_builtin(name: &str) -> bool {
@@ -204,14 +130,15 @@ fn param_names(ctx: &mut Ctx, id: Id) {
     if !ast.is(executor, &[K::Arrow, K::Function, K::Generator]) {
         return;
     }
-    for (parameter, expected) in parameters(ast, executor).zip(["resolve", "reject"]) {
+    let roles = [("resolve", "reject"), ("reject", "resolve")];
+    for (parameter, (role, other)) in parameters(ast, executor).zip(roles) {
         let name = parameter_pattern(ast, parameter);
         let text = ast.text(name);
-        if ast.kind(name) == K::Ident && text.strip_prefix('_').unwrap_or(text) != expected {
+        if ast.kind(name) == K::Ident && text.strip_prefix('_').unwrap_or(text) == other {
             ctx.report(
                 PARAM_NAMES,
                 name,
-                format!("Name this parameter of the `Promise` constructor `{expected}`"),
+                format!("The `Promise` constructor passes `{role}` here, not `{other}`"),
             );
         }
     }
@@ -260,262 +187,6 @@ fn calls_clone_deep(ast: &Ast, id: Id, call: Option<&MethodCall>) -> bool {
             || ast.is_ident(object, "cloneDeep")
             || method.name == "clone" && ast.is_ident(object, "utils")
     })
-}
-
-fn query(ctx: &mut Ctx, id: Id, call: &MethodCall) {
-    let ast = ctx.ast;
-    if !matches!(
-        call.name,
-        "getElementById" | "getElementsByClassName" | "getElementsByTagName" | "getElementsByName"
-    ) {
-        return;
-    }
-    let is_dom_query = ast.kind(call.member) == K::Member
-        && !is_optional_link(ast, call.member)
-        && !is_optional_link(ast, id)
-        && !ast.is(
-            call.object,
-            &[
-                K::Array,
-                K::Arrow,
-                K::Class,
-                K::Function,
-                K::Generator,
-                K::Object,
-                K::Template,
-                K::Str,
-            ],
-        );
-    if is_dom_query && exact_arguments(ast, id).is_some_and(|[arg]| ast.kind(arg) != K::Spread) {
-        ctx.report(
-            QUERY,
-            call.property,
-            format!("Element lookup uses `{}`", call.name),
-        );
-    }
-}
-
-fn spread(ctx: &mut Ctx, id: Id, call: &MethodCall, arrays: &mut ExpressionDistances) {
-    let ast = ctx.ast;
-    if ast.peel(ast.field(id, F::Function).unwrap_or(id)) != call.member {
-        return;
-    }
-    let object = ast.peel(call.object);
-    if ast.kind(object) == K::Super {
-        return;
-    }
-    let message = match call.name {
-        "from"
-            if ast.kind(call.member) == K::Member
-                && ast.is_ident(object, "Array")
-                && exact_arguments(ast, id)
-                    .is_some_and(|[arg]| !ast.is(ast.peel(arg), &[K::Object, K::Spread])) =>
-        {
-            "This call uses `Array.from` without a mapping function"
-        }
-        "concat" if can_be_array(ctx, call.object, arrays) => {
-            "This call combines values with `concat`"
-        }
-        "slice" if copies_all(ast, object, id) && can_be_array(ctx, call.object, arrays) => {
-            "This call slices the full range"
-        }
-        "toSpliced" if ast.kind(object) != K::Array && ast.arguments(id).next().is_none() => {
-            "This call uses `toSpliced` without arguments"
-        }
-        _ => return,
-    };
-    ctx.report(SPREAD, id, message);
-}
-
-fn copies_all(ast: &Ast, object: Id, call: Id) -> bool {
-    let is_buffer = ast.kind(object) == K::New
-        && ast
-            .field(object, F::Constructor)
-            .is_some_and(|callee| is_buffer_class(ast.text(callee)));
-    let named_buffer = ast.kind(object) == K::Ident
-        && matches!(ast.text(object), "arrayBuffer" | "blob" | "buffer" | "file");
-    if is_buffer || named_buffer || ast.is(object, &[K::Array, K::This]) {
-        return false;
-    }
-    let mut args = ast.arguments(call);
-    args.next()
-        .is_none_or(|start| is_number(ast, ast.peel(start), 0.0) && args.next().is_none())
-}
-
-fn is_buffer_class(name: &str) -> bool {
-    matches!(name, "ArrayBuffer" | "SharedArrayBuffer")
-        || is_enforced_builtin(name) && name.len() > "Array".len() && name.ends_with("Array")
-}
-
-fn can_be_array(ctx: &Ctx, object: Id, distances: &mut ExpressionDistances) -> bool {
-    let ast = ctx.ast;
-    distances.matches_within(object, MAX_DECLARATIONS, |value| {
-        let peeled = ast.peel(value);
-        if ast.kind(peeled) == K::Ident
-            && let Some(initializer) = ctx.scopes.resolve(peeled).and_then(|symbol| {
-                let decl = ctx.scopes.symbols[symbol].decls.first()?;
-                (ast.kind(decl.node) == K::Declarator)
-                    .then(|| ast.field(decl.node, F::Value))
-                    .flatten()
-            })
-        {
-            return Continue(initializer);
-        }
-        Break(array_candidate(ast, value, peeled))
-    })
-}
-
-fn array_candidate(ast: &Ast, value: Id, peeled: Id) -> bool {
-    if ast.is(
-        peeled,
-        &[
-            K::Str,
-            K::Number,
-            K::Regex,
-            K::True,
-            K::False,
-            K::Null,
-            K::Template,
-        ],
-    ) || ast.kind(peeled) == K::Binary && !is_logical(ast, peeled)
-    {
-        return false;
-    }
-    if ast.kind(value) == K::Call {
-        return !ast
-            .callee(value)
-            .is_some_and(|callee| ast.property_name(callee) == Some("join"))
-            || ast.arguments(value).nth(1).is_some();
-    }
-    let name = if ast.kind(peeled) == K::Ident {
-        Some(ast.text(peeled))
-    } else {
-        ast.property_name(peeled)
-    };
-    !name.is_some_and(|name| {
-        name.starts_with(|c: char| c.is_ascii_uppercase())
-            && name.contains(|c: char| c.is_ascii_lowercase())
-    })
-}
-
-fn replace_all(ctx: &mut Ctx, id: Id, call: &MethodCall, patterns: &mut ExpressionDistances) {
-    if let Some([pattern, _]) = exact_arguments(ctx.ast, id)
-        && is_global_pattern(ctx, pattern, patterns)
-    {
-        ctx.report(
-            REPLACE_ALL,
-            call.property,
-            "This call uses `replace` with a global regular expression",
-        );
-    }
-}
-
-fn is_global_pattern(ctx: &Ctx, pattern: Id, distances: &mut ExpressionDistances) -> bool {
-    let ast = ctx.ast;
-    distances.matches_within(pattern, MAX_DECLARATIONS, |value| {
-        let value = ast.peel_types(value);
-        match ast.kind(value) {
-            K::Regex => Break(literal_parts(ast.text(value)).is_some_and(|(_, f)| f.contains('g'))),
-            K::New => {
-                let is_regex = ast
-                    .field(value, F::Constructor)
-                    .and_then(|callee| builtin(ctx, callee))
-                    == Some("RegExp");
-                let mut args = ast.arguments(value);
-                Break(
-                    is_regex
-                        && args.next().is_some_and(|arg| ast.kind(arg) != K::Spread)
-                        && args
-                            .next()
-                            .and_then(|flags| ast.plain_string(flags))
-                            .is_some_and(|flags| flags.contains('g')),
-                )
-            }
-            K::Ident if !changes_member(ctx, value) => ctx
-                .scopes
-                .constant_value(ast, value)
-                .map_or(Break(false), Continue),
-            _ => Break(false),
-        }
-    })
-}
-
-fn changes_member(ctx: &Ctx, id: Id) -> bool {
-    let ast = ctx.ast;
-    let Some(symbol) = ctx.scopes.resolve(id) else {
-        return true;
-    };
-    let symbol = &ctx.scopes.symbols[symbol];
-    symbol.refs.len() > MAX_DECLARATIONS
-        || ctx.scopes.refs_of(symbol).any(|reference| {
-            let member = ast
-                .parent(ast.unpeel(reference.id))
-                .filter(|&member| ast.field(member, F::Object).is_some());
-            member.is_some_and(|member| {
-                matches!(ast.parent_kind(member), K::Update)
-                    || ast.is(
-                        ast.parent(member).unwrap_or(member),
-                        &[K::Assign, K::AugAssign],
-                    ) && ast.field_of(member) == F::Left
-            })
-        })
-}
-
-fn reduce(ctx: &mut Ctx, id: Id, call: &MethodCall) {
-    let ast = ctx.ast;
-    if ast.kind(call.member) != K::Member || is_optional_link(ast, id) {
-        return;
-    }
-    let is_reduce = |name: &str| matches!(name, "reduce" | "reduceRight");
-    let reported = if is_reduce(call.name) {
-        let mut args = ast.arguments(id);
-        args.next().is_some_and(|callback| {
-            args.nth(1).is_none()
-                && ast.kind(callback) != K::Spread
-                && !is_simple_operation(ast, callback)
-        })
-    } else {
-        matches!(call.name, "call" | "apply")
-            && !is_optional_link(ast, call.member)
-            && ast.kind(call.object) == K::Member
-            && !is_optional_link(ast, call.object)
-            && ast.property_name(call.object).is_some_and(is_reduce)
-            && is_array_prototype(ast, call.object)
-    };
-    if reported {
-        ctx.report(REDUCE, call.property, "This call uses a reduction callback");
-    }
-}
-
-fn is_array_prototype(ast: &Ast, method: Id) -> bool {
-    let Some(object) = ast.field(method, F::Object) else {
-        return false;
-    };
-    super::member_of(ast, object, "Array", "prototype")
-        || ast.kind(object) == K::Array && ast.first(object).is_none()
-}
-
-fn is_simple_operation(ast: &Ast, callback: Id) -> bool {
-    if !ast.is(callback, &[K::Arrow, K::Function]) {
-        return false;
-    }
-    let is_operation = |id: Id| ast.kind(id) == K::Binary && !is_logical(ast, id);
-    if let Some(value) = arrow_expression(ast, callback) {
-        return is_operation(value);
-    }
-    let sole = |block: Id| {
-        let mut statements = ast.children(block);
-        statements.next().filter(|_| statements.next().is_none())
-    };
-    let statement = ast.field(callback, F::Body).and_then(sole);
-    let statement = statement.and_then(|statement| match ast.kind(statement) {
-        K::Block => sole(statement).filter(|&inner| ast.kind(inner) == K::Return),
-        K::Return | K::ExpressionStatement => Some(statement),
-        _ => None,
-    });
-    statement
-        .and_then(|statement| ast.first(statement))
-        .is_some_and(is_operation)
 }
 
 fn this_argument(ctx: &mut Ctx, id: Id, call: &MethodCall) {
@@ -608,4 +279,31 @@ fn is_helper(ast: &Ast, call: &MethodCall) -> bool {
         "jQuery" | "$" => call.name == "map",
         _ => false,
     }
+}
+
+pub fn code_point(ctx: &mut Ctx, id: Id) {
+    let ast = ctx.ast;
+    let (Some(name), Some(property), Some(object)) = (
+        ast.property_name(id),
+        ast.field(id, F::Property),
+        ast.field(id, F::Object),
+    ) else {
+        return;
+    };
+    let message = match name {
+        "fromCharCode" if ast.is_ident(object, "String") => {
+            "`String.fromCharCode` constructs a string from UTF-16 code units"
+        }
+        "charCodeAt" => {
+            let call = ast
+                .parent(id)
+                .filter(|&call| is_call(ast, call) && !is_optional_link(ast, call));
+            if call.is_none() || ast.field_of(id) != F::Function {
+                return;
+            }
+            "This call reads a UTF-16 code unit"
+        }
+        _ => return,
+    };
+    ctx.report(CODE_POINT, property, message);
 }

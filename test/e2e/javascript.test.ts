@@ -17,7 +17,7 @@ var a = 1,
 })();
 const size =
   a < 10 ? "small or at least not large"
-  : a < 100 ? "medium or at least not small"
+  : a < 100 ? "medium or at least neither small nor large"
   : "large or at least not medium";
 const { rows, total } = await loadRows({ table: "users", limit: 100 });
 const names = rows
@@ -34,7 +34,7 @@ const typed = `import type { Row } from "./rows";
 type Kind =
   | "an-alternative-that-is-long"
   | "another-alternative-that-is-long"
-  | "a-third-alternative-that-is-long";
+  | "a-third-alternative-that-is-very-long";
 
 export abstract class Table<T extends Row = Row> extends Base implements Iterable<T> {
   @Input({ required: true })
@@ -190,10 +190,21 @@ test('keeps all statements together on the line a directive covers', async () =>
   expect(await format('typescript', source)).toBe(source);
 });
 
+test('moves JSX text that is not ASCII to its own line when the tag fills the line', async () => {
+  const tag = `<span className="${'x'.repeat(98)}">`;
+  expect(await format('tsx', `const arrow = ${tag}→</span>;\n`)).toContain(`${tag}\n    →\n  </span>`);
+});
+
+test('keeps parameters stable after wrapping an object return type', async () => {
+  const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/vscode-markdownRenderer.ts'), 'utf8');
+  const output = String(await format('typescript', source));
+  expect(await format('typescript', output)).toBe(output);
+});
+
 test('starts no line of a chain with a bracket', async () => {
   const source = `fromValues(1, 2, 3)[count]().subscribe({
-  next: (value) => many.push(value),
-  complete: () => many.push("complete"),
+  next: (value) => everyValue.push(value),
+  complete: () => everyValue.push("complete"),
 });
 `;
   expect(await format('typescript', source)).toBe(source);
@@ -261,7 +272,7 @@ test.each([
   },
   {
     file: 'chartjs-helpers.segment.ts',
-    kept: /from "[^]+\/\/ eslint-disable-next-line .+\nexport type Segment = \{start: number, .+style\?: any\};\n/,
+    kept: /from "[^]+\/\/ eslint-disable-next-line .+\nexport type Segment = \{ start: number; .+style\?: any \};\n/,
   },
   {
     file: 'ti-broish-me.controller.ts',
@@ -329,7 +340,7 @@ test.each([
   },
   {
     file: 'vinext-strip-server-exports.ts',
-    kept: /return \(\n +exportStatement \|\|\n +statements\.includes\(declaration\) \|\|\n +loopHeadDeclarations\.has\(declaration\)/,
+    kept: /return exportStatement \|\| statements\.includes\(declaration\) \|\| .+ \? "" : ";";/,
   },
   {
     file: 'corejs-array-includes.js',
@@ -441,7 +452,7 @@ test.each([
   },
   {
     file: 'gogs-Landing.tsx',
-    kept: /align-baseline"> <\/span>\n[^]+>\n {8}→\n/,
+    kept: /align-baseline"> <\/span>\n[^]+\n {2}const className = "group /,
   },
 ])('keeps the program and the comments of $file', async ({ file, isInSource = false, kept }) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
@@ -458,7 +469,7 @@ test.each([
   ],
   [
     'vscode-textModelResolverService.ts',
-    /\n {4}\| \(\n {8}ResourceModelCollection &\n {10}ReferenceCollection<Promise<IResolvedTextEditorModel>> \/\* TS Fail \*\/\n {6}\)\n {4}\| undefined = undefined;/,
+    /\n {4}\| \(ResourceModelCollection & .+<Promise<IResolvedTextEditorModel>> \/\* TS Fail \*\/\)\n {4}\| undefined = undefined;/,
   ],
 ] as const)('keeps the same layout for the commented union in %s', async (file, layout) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');

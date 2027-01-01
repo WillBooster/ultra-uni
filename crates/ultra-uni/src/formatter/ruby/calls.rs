@@ -291,7 +291,6 @@ fn with_block<'a>(f: &Formatter<'a>, link: &Link<'a>, block: Option<Doc>) -> Doc
 }
 
 /// The arguments of a call, with or without parentheses.
-// code-gauge-allow functionNcss -- the layouts of arguments in order of preference
 pub fn arguments<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let elements: Vec<Node> = node.code_children().collect();
     let has_parentheses = has_parentheses(node);
@@ -325,23 +324,7 @@ pub fn arguments<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             None => on_lines,
         };
     }
-    let Some((&first, rest)) = elements.split_first() else {
-        return f.empty();
-    };
-    if rest.is_empty() {
-        return f.node(first);
-    }
-    // Equal elements form a column. Options belong to the call, below its first argument.
-    let on_lines = if rest.iter().all(|other| other.kind() == first.kind()) {
-        lists::aligned(f, &elements)
-    } else {
-        let rest = lists::separated(f, rest, false);
-        f.group(f.concat([
-            f.node(first),
-            f.text(","),
-            f.indent(f.concat([f.line(), rest])),
-        ]))
-    };
+    let on_lines = lists::continued(f, &elements);
     match hugged {
         Some((others, last)) => f.conditional_group([on_lines, f.concat([others, last]), on_lines]),
         None => on_lines,

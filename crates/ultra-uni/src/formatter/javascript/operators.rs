@@ -234,26 +234,21 @@ fn ungrouped_conditional<'a>(
     let alternative = super::optional(f, child(last, "alternative"));
     // The `? ` before a nested condition already indents it.
     let indents_results = !is_consequence(node) || f.has_comment_line_before(node);
-    // Limit the indentation of long chains. Otherwise their output size grows quadratically.
-    if cases.len() == 1 || f.oxfmt() && cases.len() <= f.rules.line_width() / 6 {
-        let mut right = f.align(2, alternative);
-        for case in cases.into_iter().rev() {
-            let results = f.concat([
-                f.line(),
-                f.text("? "),
-                f.align(2, optional(f, child(case, "consequence"))),
-                f.line(),
-                f.text(": "),
-                right,
-            ]);
-            let results = if indents_results || case.index() != node.index() {
-                f.indent(results)
-            } else {
-                results
-            };
-            right = f.concat([test(case), results]);
-        }
-        return right;
+    if let [case] = cases[..] {
+        let results = f.concat([
+            f.line(),
+            f.text("? "),
+            f.align(2, optional(f, child(case, "consequence"))),
+            f.line(),
+            f.text(": "),
+            f.align(2, alternative),
+        ]);
+        let results = if indents_results {
+            f.indent(results)
+        } else {
+            results
+        };
+        return f.concat([test(case), results]);
     }
     let mut parts = Vec::new();
     for (index, case) in cases.into_iter().enumerate() {
@@ -314,8 +309,7 @@ pub fn returned_conditional<'a>(f: &Formatter<'a>, node: Node<'a>, doc: Doc) -> 
 }
 
 pub fn uses_conditional_table<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
-    !f.oxfmt()
-        && matches!(node.kind(), "ternary_expression" | "conditional_type")
+    matches!(node.kind(), "ternary_expression" | "conditional_type")
         && child(node, "alternative").is_some_and(|next| bare(f, next).kind() == node.kind())
 }
 

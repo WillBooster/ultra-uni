@@ -42,7 +42,7 @@ try {
     assert.equal(api.detectLanguage('unknown.xyz'), undefined);
     console.log(JSON.stringify([
       api.supportedLanguages(), api.measureExtendedFiles(files), api.summarizeFiles(Object.entries(files)),
-      report, [...data], api.verifyFiles(files, { project: {} }), api.formatFiles(files, { profile: 'oxfmt' }),
+      report, [...data], api.verifyFiles(files, { project: {} }), api.formatFiles(files),
       api.formatWithDiagnostics('typescript', 'const ='), api.lintAndFix('typescript', source),
       api.syntaxTree('typescript', source), api.format('typescript', 'let a=1;'.repeat(35000)).length,
     ]));

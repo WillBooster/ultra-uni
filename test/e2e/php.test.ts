@@ -36,18 +36,18 @@ final class Orders
 });
 
 test('breaks long parameter lists and array entries, keeping the original commas', async () => {
-  const source = `<?php function colors(string $messageForAllCustomers,DateTimeImmutable $startingDate,array $preferences):array{return ['id'=> $preferences['id'],'active'=> $startingDate < new DateTimeImmutable(),'label'=>$messageForAllCustomers];}`;
+  const source = `<?php function colors(string $messageForAllCustomersOfTheShop,DateTimeImmutable $startingDateOfTheOffer,array $preferences):array{return ['id'=> $preferences['id'],'active'=> $startingDateOfTheOffer < new DateTimeImmutable(),'label'=>$messageForAllCustomersOfTheShop];}`;
   const expected = `<?php
 
 function colors(
-    string $messageForAllCustomers,
-    DateTimeImmutable $startingDate,
+    string $messageForAllCustomersOfTheShop,
+    DateTimeImmutable $startingDateOfTheOffer,
     array $preferences
 ): array {
     return [
         'id' => $preferences['id'],
-        'active' => $startingDate < new DateTimeImmutable(),
-        'label' => $messageForAllCustomers
+        'active' => $startingDateOfTheOffer < new DateTimeImmutable(),
+        'label' => $messageForAllCustomersOfTheShop
     ];
 }
 `;
@@ -57,7 +57,7 @@ function colors(
 
 test('keeps a suppressed PHP statement on its line and formats the next one', async () => {
   const protectedLine =
-    '$info=missing($oneVeryLongVariableName,$anotherEquallyLongVariableName,$thisOneIsAlsoQuiteLong,$andOneMore);';
+    '$info=missing($oneVeryLongVariableName,$anotherEquallyLongVariableName,$thisOneIsAlsoQuiteLongForAName,$andOneMore);';
   const start = `<?php
 // @phpstan-ignore-next-line
 ${protectedLine}
@@ -70,11 +70,11 @@ test('keeps the rendered bytes around PHP islands', async () => {
   expect(await format('php', source)).toBe("<?php $user = ['name' => 'guest']; ?><i>  <?= $user['name'] ?>   </i>\r\n");
 });
 
-test('wraps long calls even when adjacent PHP tags terminate a statement', async () => {
+test('wraps long concatenations even when adjacent PHP tags terminate a statement', async () => {
   const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'yii2-exception.php');
   const output = await format('php', readFileSync(file, 'utf8'));
   expect(output).toContain('$this->beginPage() ?>\n<?php');
-  expect(output).toContain('->createHttpStatusLink(\n');
+  expect(output).toContain("'<span>'\n            . $handler->createHttpStatusLink(");
 });
 
 test('keeps the translator comment on its conditional branch on a second pass', async () => {

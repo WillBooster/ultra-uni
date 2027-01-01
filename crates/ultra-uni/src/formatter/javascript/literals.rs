@@ -4,14 +4,13 @@ use std::borrow::Cow;
 
 use super::{is_field, is_string_statement};
 use crate::{
-    formatter::{Doc, Formatter, quotes::preferred_quotes, requote},
+    formatter::{Doc, Formatter, normalize_quotes, requote},
     syntax::Node,
 };
 
 pub fn string<'a>(f: &Formatter<'a>, node: Node<'a>, in_attribute: bool) -> Doc {
-    let preferred = f.rules.profile().quote();
     if is_key(node) {
-        let key = canonical_key(node, preferred);
+        let key = canonical_key(node);
         if !in_attribute || !key.ends_with(['"', '\'']) {
             return f.text(key);
         }
@@ -19,29 +18,28 @@ pub fn string<'a>(f: &Formatter<'a>, node: Node<'a>, in_attribute: bool) -> Doc 
     if in_attribute {
         f.literal(requote(node.text(), '\''))
     } else {
-        f.literal(canonical_string(node, preferred))
+        f.literal(canonical_string(node))
     }
 }
 
-pub fn canonical_string(node: Node<'_>, preferred: char) -> Cow<'_, str> {
+pub fn canonical_string(node: Node<'_>) -> Cow<'_, str> {
     let text = node.text();
     if text.len() < 2 {
         return Cow::Borrowed(text);
     }
     let inner = &text[1..text.len() - 1];
     let attribute = node.parent().is_some_and(|p| p.kind() == "jsx_attribute");
-    let preferred = if attribute { '"' } else { preferred };
-    if text.starts_with(preferred) && !inner.contains(['"', '\'']) {
+    if text.starts_with('"') && !inner.contains(['"', '\'']) {
         return Cow::Borrowed(text);
     }
     // Neither an attribute nor a directive has escapes for quotes.
     if !attribute && !node.parent().is_some_and(is_string_statement) {
-        return Cow::Owned(preferred_quotes(text, preferred));
+        return Cow::Owned(normalize_quotes(text));
     }
     if inner.contains(['"', '\'']) && !(attribute && !inner.contains('"')) {
         return Cow::Borrowed(text);
     }
-    Cow::Owned(format!("{preferred}{inner}{preferred}"))
+    Cow::Owned(format!("\"{inner}\""))
 }
 
 /// Whether `node` is a property name whose quotes have no meaning.
@@ -65,7 +63,7 @@ pub fn is_key(node: Node) -> bool {
 }
 
 /// A property name without the quotes that it does not need.
-pub fn canonical_key(node: Node<'_>, preferred: char) -> Cow<'_, str> {
+pub fn canonical_key(node: Node<'_>) -> Cow<'_, str> {
     let text = node.text();
     if node.kind() != "string" || text.len() < 2 {
         return Cow::Borrowed(text);
@@ -79,7 +77,7 @@ pub fn canonical_key(node: Node<'_>, preferred: char) -> Cow<'_, str> {
     {
         return Cow::Borrowed(name);
     }
-    canonical_string(node, preferred)
+    canonical_string(node)
 }
 
 /// A number in lower case with a digit on each side of its point, or without the point.

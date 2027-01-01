@@ -1,8 +1,8 @@
 //! Object, array, and template literals, and the types that look like them.
 
-use super::{Grouping, List, bare, child, is_field, list, lists};
+use super::{Grouping, List, child, is_field, list, lists};
 use crate::{
-    formatter::{Doc, Formatter, LINE_WIDTH, layouts},
+    formatter::{Doc, Formatter, LINE_WIDTH},
     syntax::Node,
 };
 
@@ -27,29 +27,19 @@ pub fn object<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             separator: if is_type { ";" } else { "," },
             edge: f.line(),
             trailing_separator: !ends_with_rest,
-            grouping: object_grouping(node, &members, f.oxfmt()),
+            grouping: object_grouping(node, &members),
         },
     )
 }
 
-/// The widest object that stays on one line: half of the line. Wider ones hide their structure.
-const OBJECT_WIDTH: usize = LINE_WIDTH / 2;
-
-fn object_grouping(node: Node, members: &[Node], oxfmt: bool) -> Grouping {
-    if oxfmt && matches!(node.kind(), "object" | "object_type") {
-        return Grouping::broken_if(
-            members
-                .first()
-                .is_some_and(|member| node.source()[node.start()..member.start()].contains('\n')),
-        );
-    }
+fn object_grouping(node: Node, members: &[Node]) -> Grouping {
     if is_typed_pattern(node) {
         return Grouping::Outer;
     }
     match node.kind() {
         "interface_body" => Grouping::Broken,
         "object_pattern" => {
-            // A nested pattern hides the names that it binds.
+            // Prettier breaks such a pattern too, so agents know it in this form.
             let has_nested = node
                 .parent()
                 .is_some_and(|parent| parent.kind() == "variable_declarator")
@@ -60,25 +50,8 @@ fn object_grouping(node: Node, members: &[Node], oxfmt: bool) -> Grouping {
                 });
             Grouping::broken_if(has_nested)
         }
-        // Objects in an array are like the rows of a table, which look alike.
-        "object" if node.parent().is_some_and(|parent| parent.kind() == "array") => Grouping::Own,
-        "object_type" if is_argument_or_result(node) => Grouping::Own,
-        _ if in_template(node) => Grouping::Own,
-        _ => Grouping::Within(OBJECT_WIDTH),
+        _ => Grouping::Own,
     }
-}
-
-/// Whether the type `node` is a type argument or what a function returns, apart from unions.
-fn is_argument_or_result(node: Node) -> bool {
-    node.first_answer("is_argument_or_result", Node::parent, |node| {
-        let parent = node.parent()?;
-        match parent.kind() {
-            "union_type" => None,
-            _ if super::is_dropped(parent) => None,
-            "type_arguments" => Some(true),
-            _ => Some(is_field(parent, "return_type")),
-        }
-    })
 }
 
 /// Whether `node` is the pattern or the type of a parameter such as `{ a }: { a: A }`, which have
@@ -124,18 +97,12 @@ pub fn enum_body<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     )
 }
 
+// code-gauge-allow duplicateLines -- each kind of list names its own delimiters, spacing and grouping
 pub fn array<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let elements: Vec<Node> = node.code_children().collect();
     if has_holes(node) {
         return array_with_holes(f, node);
     }
-    let is_container = |element: &&Node<'a>| {
-        let element = bare(f, **element);
-        matches!(
-            element.kind(),
-            "object" | "array" | "object_type" | "tuple_type"
-        ) && element.code_children().next().is_some()
-    };
     let ends_with_rest = node.kind() == "array_pattern"
         && elements
             .last()
@@ -146,13 +113,6 @@ pub fn array<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     {
         return numbers(f, &elements);
     }
-    let grouping = if f.oxfmt() {
-        Grouping::broken_if(layouts::is_table(&elements))
-    } else if elements.iter().filter(is_container).nth(1).is_some() {
-        Grouping::Within(OBJECT_WIDTH)
-    } else {
-        Grouping::Own
-    };
     list(
         f,
         &List {
@@ -163,7 +123,7 @@ pub fn array<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             separator: ",",
             edge: f.soft_line(),
             trailing_separator: !ends_with_rest,
-            grouping,
+            grouping: Grouping::Own,
         },
     )
 }
@@ -299,14 +259,13 @@ pub fn template<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 pub fn substitution<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let contents = node.code_children().map(|child| f.node(child));
     let contents = f.concat(contents.collect::<Vec<_>>());
-    let flat = if f.oxfmt() {
-        !node.text().contains('\n') && !f.forces_break(contents)
-    } else {
-        f.is_within(contents, LINE_WIDTH)
-    };
     f.concat([
         f.text("${"),
-        if flat { f.flat(contents) } else { contents },
+        if f.is_within(contents, LINE_WIDTH) {
+            f.flat(contents)
+        } else {
+            contents
+        },
         f.line_suffix_boundary(),
         f.text("}"),
     ])

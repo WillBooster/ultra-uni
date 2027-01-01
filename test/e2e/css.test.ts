@@ -267,3 +267,11 @@ function readOssFile(file: string): string {
 function classNames(code: string): string[][] {
   return [...code.matchAll(/@apply ([^;}]*)/g)].map(([, names]) => (names as string).trim().split(/\s+/));
 }
+
+test('uses double quotes around interpolated attribute values', async () => {
+  const source = readOssFile('hint-theme.scss');
+  expect(await format('scss', source)).toContain('[class*="#{$hintPrefix}"]');
+  expect(await format('scss', source.replace('"#{$hintPrefix}"', "'#{$hintPrefix}'"))).toBe(
+    await format('scss', source)
+  );
+});

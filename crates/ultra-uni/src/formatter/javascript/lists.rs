@@ -44,8 +44,6 @@ pub struct List<'a, 'n> {
 pub enum Grouping {
     /// Whether it fits on one line.
     Own,
-    /// Whether it takes at most this many columns.
-    Within(usize),
     /// Its structure.
     Broken,
     /// The group around it.
@@ -73,7 +71,7 @@ pub fn list<'a>(f: &Formatter<'a>, list: &List<'a, '_>) -> Doc {
         }
         parts.push(f.node(item));
     }
-    if list.trailing_separator && !(list.open == "(" && f.oxfmt()) {
+    if list.trailing_separator {
         parts.push(f.if_break(f.text(list.separator), f.empty()));
     }
     let content = f.concat([
@@ -87,8 +85,6 @@ pub fn list<'a>(f: &Formatter<'a>, list: &List<'a, '_>) -> Doc {
     }
     match list.grouping {
         Grouping::Own => f.group(content),
-        Grouping::Within(width) if f.is_within(content, width) => f.group(content),
-        Grouping::Within(_) => f.broken_group(content),
         Grouping::Broken => f.broken_group(content),
         Grouping::Outer => content,
     }
