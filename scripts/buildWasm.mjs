@@ -63,7 +63,7 @@ const bindings = workerBindings();
 runTool('worker-memory', binary);
 await buildResolver(distDir);
 await bundleArgs();
-for (const helper of ['cloneData', 'engine', 'functionTokens', 'oxlintDiagnostics', 'summary']) {
+for (const helper of ['cloneData', 'engine', 'functionTokens', 'summary']) {
   fs.copyFileSync(path.join(import.meta.dirname, `${helper}.mjs`), path.join(distDir, `${helper}.js`));
 }
 for (const notice of ['typescript-LICENSE.txt', 'typescript-ThirdPartyNoticeText.txt']) {
@@ -97,7 +97,6 @@ const exports = `export { ${operations.join(', ')} } from './ultra_uni.js';\n`;
 const helpers = `import { cloneData } from './cloneData.js';
 import { createSummarizeFiles } from './summary.js';
 export { functionTokens } from './functionTokens.js';
-export { oxlintDiagnostics } from './oxlintDiagnostics.js';
 export const summarizeFiles = createSummarizeFiles(detectMetricLanguage, measureSummary);
 `;
 const entryPoints = {
@@ -218,7 +217,7 @@ export type {
   VerifyResults,
 } from './ultra_uni.js';
 
-import type { ExtendedMetrics, MetricsSummary, Severity, TypeDiagnostic, VerifyResults } from './ultra_uni.js';
+import type { ExtendedMetrics, MetricsSummary } from './ultra_uni.js';
 
 /** Normalize the identifiers of one function by order of first use. */
 export function functionTokens(metrics: ExtendedMetrics, index: number): Int32Array;
@@ -229,21 +228,6 @@ export interface ProjectSummary extends Omit<MetricsSummary, 'directivesIgnored'
 
 /** Aggregate a sequence of [path, source] pairs, counting repeated paths each time. */
 export function summarizeFiles(files: Iterable<readonly [path: string, source: string]>): ProjectSummary;
-
-export interface OxlintDiagnostic {
-  filename: string;
-  message: string;
-  severity: Severity;
-  code: string;
-  labels: [{ span: { offset: number; length: number; line: number; column: number } }];
-}
-
-/** Convert findings for the supplied source to oxlint JSON with UTF-8 byte spans. */
-export function oxlintDiagnostics(
-  filename: string,
-  source: string,
-  findings: readonly (VerifyResults['lint'][string][number] | TypeDiagnostic)[]
-): OxlintDiagnostic[];
 `
 );
 

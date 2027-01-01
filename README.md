@@ -90,7 +90,7 @@ Use `formatFiles(files, options)` to format an in-memory map of paths to source 
 Use `verifyFiles` for single-file lint with optional formatting, fixes and project checks. Both batch operations require well-formed UTF-16 paths and contents. They reject unpaired surrogates because a round trip through UTF-8 would change the returned text. Both apply `sortPackageJson` only to files named `package.json`.
 
 ```ts
-import { oxlintDiagnostics, verifyFiles } from 'ultra-uni';
+import { verifyFiles } from 'ultra-uni';
 
 const { files, lint, types } = verifyFiles(
   {
@@ -104,14 +104,10 @@ const { files, lint, types } = verifyFiles(
     project: { rules: { 'typescript/no-floating-promises': 'error' } },
   }
 );
-const path = 'app.ts';
-const findings = oxlintDiagnostics(path, files[path], [...lint[path], ...types[path]]);
-// findings[0].labels[0].span locates the unhandled promise on line 2.
+// lint['app.ts'][0].start locates the unhandled promise in files['app.ts'].
 ```
 
 Processing runs in order. `format` accepts formatter options and keeps the original text on syntax rejection as in `formatWithDiagnostics`. A `fix` of `'safe'` applies safe fixes, while `'unsafe'` also permits changes to behavior. The `lint` and `project` settings match `lint` and `checkProject`. All diagnostics refer to the returned files. Project lint appears alongside single-file findings in `lint`, and type errors appear in `types`. Each map includes every input path, with unknown file types preserved and empty arrays for checks that did not run. With `project`, all paths must be project-relative and distinct after normalization. Without fixes, the two lint passes share JavaScript and TypeScript syntax and bindings.
-
-`oxlintDiagnostics(filename, source, findings)` takes lint or type diagnostics in any order and returns the corresponding entries of the CLI's `lint --format json` output in that order. Pass the exact source the findings describe. The helper uses it to convert UTF-16 columns to UTF-8 byte offsets, lengths and columns.
 
 Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart`, `dunlin`, `go`, `graphql`, `haskell`, `html`, `java`, `javascript`, `json`, `json5`, `jsonc`, `jsp`, `kotlin`, `less`, `markdown`, `php`, `python`, `ruby`, `rust`, `scss`, `text`, `tsx`, `typescript`, `vue`, `yaml`, and `zig`.
 
@@ -128,7 +124,7 @@ bunx ultra-uni lint --deny-warnings src/*.ts
 bunx ultra-uni lint --type-check --max-warnings 0 src package.json
 bunx ultra-uni lint --type-check --load-declarations src
 bunx ultra-uni lint --config rules.json --fix src/app.ts
-bunx ultra-uni lint --type-aware --format=json src
+bunx ultra-uni lint --limit 1000 src
 bunx ultra-uni format --check --language typescript --language tsx src
 bunx ultra-uni format --write src/app.ts
 bunx ultra-uni format --stdin-filepath src/app.ts < src/app.ts
@@ -149,14 +145,27 @@ Add `--cache` to `lint` or `format` to reuse clean single-file checks. The CLI m
 Use `--stdin-filepath` with any command to read standard input and infer the language from a virtual path. For example, when `.vscode` links to a shared directory, `lint .vscode/settings.json` uses the target directory's JSON dialect. Use `lint --stdin-filepath .vscode/settings.json < .vscode/settings.json` to request JSONC. Standard input mode never writes files.
 
 - `lint` runs single-file checks. The optional JSON configuration takes the same `rules` and `sourceType` as `lint`. For example, `{"rules":{"eqeqeq":"error","no-debugger":"off"}}` enables strict equality checks and disables debugger warnings. `--fix` edits files and reports the remaining findings. Use `--fix --unsafe` or `--fix-dangerously` to permit changes that can affect behavior.
-- `lint --json` prints an array of diagnostics with a `file` field and UTF-16 positions. For tools that read oxlint JSON, use `--format json` or `-f json`. This prints an object with `number_of_files` and `diagnostics`. Each diagnostic includes `filename`, `severity`, `message`, a code such as `eslint(no-unused-vars)` or `typescript(TS2322)`, and a primary `labels[0].span`. The span uses a zero-based UTF-8 byte offset and byte length, a one-based line and a one-based byte column. Rules specific to ultra-uni have codes such as `ultra-uni(syntax-error)`.
+- `lint` prints the files with findings, those with errors first, and one line per message and kind of fix with the lines it applies to. Only the first line for a message states its text, so a line without text repeats a message given above. When findings differ only in quoted names, the text has `$1`, `$2` and so on, and the names follow each line number. Backticks enclose a name that contains spaces or punctuation that would be ambiguous, and a name with a backtick or a line break is a JSON string. A number such as `#2` tells apart the messages of one rule. `error` marks the findings that fail the command regardless of warning limits. `[safe fix]` marks those that `--fix` corrects and `[unsafe fix]` those that also need `--unsafe`. A UTF-16 column follows the line number in lines over 200 UTF-16 code units. In shorter lines it is left out when the finding starts where the quoted names first occur, or at the first code of a line that has none of them. The last line counts all findings. For structured results, call the JavaScript API.
+
+  ```text
+  src/app.ts
+   error TS2322 12:9 `"x"` number, 30:9 `1` string: Cannot assign '$1' to '$2'.
+   no-useless-rename [safe fix] 3: This renames `load` to itself; write `load` once
+   no-unused-vars [unsafe fix] 18 index, 24 key: The parameter `$1` is never used; remove it or start its name with `_`
+  src/util.ts
+   no-unused-vars [unsafe fix] 7 options
+  2 errors, 4 warnings, 1 fixable with --fix
+  ```
+
+- `--limit N` sets how many findings `lint`, groups `clones` and functions `measure` print. The defaults are 200, 50 and 10. The last line of `lint` and `clones` and the heading of the functions in `measure` give the limit that shows everything. The exit status and warning limits of `lint` count every finding.
+- `lint --fix` and `format --write` print `changed <file>: ` and the changed lines for each file they rewrite, as in `changed src/app.ts: 3, 7-9 (+2), after 11 (-4)`. Line numbers refer to the file after that command. The number in parentheses is the net change in lines, which shifts all that follows. `after 11` means that lines were only deleted after line 11. Beyond 20 ranges, close ones are joined over the unchanged lines between them.
 - `lint --type-aware` also runs the project lint rules on the selected files after fixes. `--type-check` includes these rules and TypeScript errors. Use `--project-config <file>` for a JSON object of `checkProject` options. Pass all relevant project sources, declarations and package manifests under the working directory. Project checks require files on disk and do not infer settings from `tsconfig.json`.
 - Add `--load-declarations` to either project check to read referenced `.d.ts`, `.d.mts` and `.d.cts` files in `node_modules` as type context. The CLI follows imports, re-exports and explicit triple-slash references using TypeScript package resolution with the project's `moduleResolution` setting. It reads package manifests from disk for this lookup and looks up `@types/node` for Node built-ins such as `node:fs` and `path`. Dependencies added this way are never linted, diagnosed or edited. The CLI does not scan installed packages for ambient types, load dependency implementations or add local source files to your selection. Without this option the checker sees only selected files.
 - `lint --quiet` hides warnings. `--max-warnings N` counts them across all files even when hidden. `--deny-warnings` is equivalent to `--max-warnings 0`.
 - `lint --type-check -A all` reports syntax and type errors only. `-A all` (or `--allow all`) excludes other findings from the output and warning count and prevents fixes. Without `--type-check` it reports only syntax diagnostics.
-- `format` lists files that need formatting. Use `--write` to update them. With standard input it prints the formatted text unless you pass `--check`.
-- `measure` prints JSON with the sums of the counts and complexity scores from `measureSummary`, the maximum nesting depth across files and a `directivesIgnored` array of file paths. An input failure suppresses the aggregate.
-- `clones` prints the result of [`findClones`](#copied-code) as JSON. `--min-tokens`, `--min-similarity` and `--max-gap-tokens` set its options. An input failure suppresses the result.
+- `format` lists files that need formatting. Use `--write` to update them. With standard input it prints the formatted text unless you pass `--check`. When syntax errors prevent formatting, it reports the first 20 on standard error. It can also format code that `lint` rejects, such as JSON5 syntax in JSON, so use `lint` to check validity.
+- `measure` prints the totals of `summarizeFiles`. Below them it lists the functions of cognitive complexity above 15 as `<file>:<lines> <name> <complexity>` with the lines and costs of their [`cognitiveBlocks`](#metrics). The complexity of a function includes its nested functions, which are listed too when they exceed 15 themselves. The order is by complexity without those listed nested functions, highest first. Functions that only wrap listed ones come last. An input failure suppresses the result.
+- `clones` prints one line per group of [`findClones`](#copied-code), such as `7 redundant: a.ts:1-7,20-26 b.ts:2-8`, with the redundant lines and the range of every copy. A range includes lines that do not match. `--min-tokens`, `--min-similarity` and `--max-gap-tokens` set the options. An input failure suppresses the result.
 
 The CLI stages changes in the file's directory, checks the staged file's owner, group and mode and renames it into place. This requires a writable directory. It uses `cp -p` on Unix to copy file permissions, including ACLs where the platform supports them. On Windows the replacement can inherit directory permissions. The CLI refuses to split hard links. An error on one file does not undo changes to other files.
 
@@ -178,7 +187,7 @@ For C and C++, `format` tries the search when brackets do not balance in one of 
 
 ### Metrics
 
-For project totals, `summarizeFiles(entries)` consumes an iterable of `[path, source]` pairs once. Each occurrence counts, including repeated paths. Unknown file types and languages without complexity metrics contribute nothing. The result matches the CLI's `measure` output, including the paths of files with ignored directives in input order.
+For project totals, `summarizeFiles(entries)` consumes an iterable of `[path, source]` pairs once. Each occurrence counts, including repeated paths. Unknown file types and languages without complexity metrics contribute nothing. The CLI's `measure` prints the same totals. `directivesIgnored` has the paths of files with ignored directives in input order.
 
 For a project report, `measureFiles(files, cloneOptions)` takes a map of paths to sources and optional [clone settings](#copied-code). It returns `metrics`, the result of `measureDetailed` for each recognized path, and `clones`, the groups returned by `findClones`. Conditional directives affect complexity as usual. Clone detection uses the code as written.
 
