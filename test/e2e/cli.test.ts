@@ -248,7 +248,7 @@ export function f(a: number, b: number) {}
     status: 1,
     stdout: `a.ts
  error TS2322 2:39 \`"x"\` number, 2:56 \`1\` string: Cannot assign '$1' to '$2'.
- no-useless-rename [safe fix] 1:10 one, 1:22 two: This renames \`$1\` to itself; write \`$1\` once
+ no-useless-rename [safe fix] 1 one, 1 two: This renames \`$1\` to itself; write \`$1\` once
  no-unused-vars [unsafe fix] 3 a, 3:30 b: The parameter \`$1\` is never used; remove it or start its name with \`_\`
 b.ts
  error TS2322 2:14 \`"y"\` number
@@ -347,8 +347,8 @@ export function last(other, _other) {}
 `
   );
   expect(run(['lint', 'app.js']).stdout).toBe(`app.js
- no-useless-rename [safe fix] 1:23: This renames \`value\` to itself; write \`value\` once
- no-useless-rename 6:24
+ no-useless-rename [safe fix] 1: This renames \`value\` to itself; write \`value\` once
+ no-useless-rename 6
  no-unused-vars#1 [unsafe fix] 1 param: The parameter \`$1\` is never used; remove it or start its name with \`_\`
  no-unused-vars#1 7:22 other
  no-unused-vars#2 [unsafe fix] 3: \`unused\` is never used; remove it
@@ -379,6 +379,16 @@ test('orders files alike with and without project checks and offers only fixes t
   expect(run(['lint', '--type-aware', '.'])).toEqual(result);
   const input = readFileSync(path.join(cwd, 'b.ts'), 'utf8');
   expect(run(['lint', '--stdin-filepath', 'b.ts'], input).stdout).toMatch(/\[safe fix\] .*\n1 warning\n$/u);
+});
+
+test('prints the column of a finding that could be at another name in its line', () => {
+  for (const [line, column] of [
+    ['export const string: S = get(), number = get();', 14],
+    ['export const string = get(), number: S = get();', 30],
+  ]) {
+    writeFileSync(path.join(cwd, 'app.ts'), `type S = string; declare function get(): number;\n${line}\n`);
+    expect(run(['lint', '--type-check', '-A', 'all', 'app.ts']).stdout).toContain(` error TS2322 2:${column}: `);
+  }
 });
 
 test('tells a name that looks like a placeholder from the names of other findings', () => {

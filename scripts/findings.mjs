@@ -46,11 +46,12 @@ function quotedNames(message) {
   return [...new Set(Array.from(message.matchAll(quoted), (match) => match[1] ?? match[2]))];
 }
 
-/** Whether the finding starts at the first code of its line or at a name that occurs there once. */
+/** Whether the finding starts where the names first occur in the line, or at its first code if none of them occurs. */
 function hasObviousColumn(line, index, names) {
-  if (line.search(/\S/u) === index) return true;
   if (line.length > maxSearchedLine) return false;
-  return names.some((name) => line.indexOf(name) === index && line.lastIndexOf(name) === index);
+  const places = names.map((name) => line.indexOf(name)).filter((place) => place !== -1);
+  if (places.length === 0) return line.search(/\S/u) === index;
+  return places.every((place) => place === index);
 }
 
 function sharedMessages(findings) {
