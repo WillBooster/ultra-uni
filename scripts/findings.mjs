@@ -7,27 +7,28 @@ export function locateFindings(file, source, findings) {
   if (findings.length === 0) return [];
   const lines = source.split('\n');
   return findings.map(({ rule, code, severity, message, fix, start }) => {
-    const text = message.replaceAll(/\s*\n\s*/gu, ' ');
-    const names = quotedNames(text);
+    const names = quotedNames(message);
     const at = hasObviousColumn(lines[start.line - 1] ?? '', start.column - 1, names)
       ? `${start.line}`
       : `${start.line}:${start.column}`;
-    return { file, rule: rule ?? code, severity, fix, message: text, names, at };
+    return { file, rule: rule ?? code, severity, fix, message, names, at };
   });
 }
 
-/** Map each file to one line per message. A message is stated where it first occurs. */
+/** Map each file to lines that each list the places of one message. A message is stated where it first occurs. */
 export function describeFindings(findings) {
   const messages = sharedMessages(findings);
-  const files = groupBy(findings, ({ file }) => file);
   const stated = new Set();
   return new Map(
-    [...files].map(([file, members]) => {
-      const groups = groupBy(members, (finding) => messages.get(messageKey(finding)));
-      const lines = [...groups].map(([message, group]) => {
+    [...groupBy(findings, ({ file }) => file)].map(([file, members]) => {
+      const rows = [...groupBy(members, ({ rule }) => rule).values()].flatMap((group) => [
+        ...groupBy(group, (finding) => JSON.stringify([messageKey(finding), finding.fix])).values(),
+      ]);
+      const lines = rows.map((row) => {
+        const message = messages.get(messageKey(row[0]));
         const text = stated.has(message) ? '' : `: ${message.text}`;
         stated.add(message);
-        return ` ${message.label} ${group.map((finding) => location(finding, message)).join(', ')}${text}`;
+        return ` ${label(row[0], message)} ${row.map((finding) => location(finding, message)).join(', ')}${text}`;
       });
       return [file, lines];
     })
@@ -48,31 +49,29 @@ function hasObviousColumn(line, index, names) {
 
 function sharedMessages(findings) {
   const messages = new Map();
-  const counts = new Map();
-  for (const [key, group] of groupBy(findings, messageKey)) {
-    const [{ rule, severity, fix, message, names }] = group;
-    const varying = names.flatMap((name, index) => (group.some((other) => other.names[index] !== name) ? [index] : []));
-    const number = (counts.get(rule) ?? 0) + 1;
-    counts.set(rule, number);
-    messages.set(key, {
-      rule,
-      number,
-      tags: { prefix: severity === 'error' ? 'error ' : '', suffix: fix ? ` [${fix} fix]` : '' },
-      varying,
-      text: placeholders(message, names, varying),
-    });
-  }
-  for (const message of messages.values()) {
-    const { rule, number, tags } = message;
-    message.label = tags.prefix + rule + (counts.get(rule) > 1 ? `#${number}` : '') + tags.suffix;
+  for (const members of groupBy(findings, ({ rule }) => rule).values()) {
+    const groups = groupBy(members, messageKey);
+    let number = 0;
+    for (const [key, group] of groups) {
+      number++;
+      const [{ message, names }] = group;
+      const varying = [...names.keys()].filter(
+        (index) => hasLineBreak(names[index]) || group.some((other) => other.names[index] !== names[index])
+      );
+      const text = placeholders(message, names, varying);
+      messages.set(key, {
+        suffix: groups.size > 1 ? `#${number}` : '',
+        varying,
+        text: hasLineBreak(text) ? JSON.stringify(text) : text,
+      });
+    }
   }
   return messages;
 }
 
-function messageKey({ rule, severity, fix, message, names }) {
-  const text = placeholders(message, names, [...names.keys()]);
+function messageKey({ rule, message, names }) {
   // The number of names separates a placeholder from the same text in a message without names.
-  return JSON.stringify([rule, severity, fix, names.length, text]);
+  return JSON.stringify([rule, names.length, placeholders(message, names, [...names.keys()])]);
 }
 
 function placeholders(message, names, varying) {
@@ -82,11 +81,19 @@ function placeholders(message, names, varying) {
   });
 }
 
+function label({ rule, severity, fix }, { suffix }) {
+  return `${severity === 'error' ? 'error ' : ''}${rule}${suffix}${fix ? ` [${fix} fix]` : ''}`;
+}
+
 function location({ at, names }, { varying }) {
   return [at, ...varying.map((index) => plain(names[index]))].join(' ');
 }
 
 function plain(name) {
   if (/^[^\s\d,:`'"][^\s,:`'"]*$/u.test(name)) return name;
-  return name.includes('`') ? JSON.stringify(name) : `\`${name}\``;
+  return name.includes('`') || hasLineBreak(name) ? JSON.stringify(name) : `\`${name}\``;
+}
+
+function hasLineBreak(text) {
+  return /[\n\r]/u.test(text);
 }

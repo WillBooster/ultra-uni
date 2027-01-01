@@ -334,6 +334,40 @@ test('reads updated installed declarations even for cached importers', () => {
   expect(rules(cached.stdout)).toEqual([clockMethod]);
 });
 
+test('groups the messages of a rule and states a message once whether or not it has a fix', () => {
+  writeFileSync(
+    path.join(cwd, 'app.js'),
+    `export function run({ value: value }, param) {
+  debugger;
+  const unused = 1;
+  return value;
+}
+export const pick = ({ value /* kept */: value }) => value;
+`
+  );
+  expect(run(['lint', 'app.js']).stdout).toBe(`app.js
+ no-useless-rename [safe fix] 1:23: This renames \`value\` to itself; write \`value\` once
+ no-useless-rename 6:24
+ no-unused-vars#1 [unsafe fix] 1: The parameter \`param\` is never used; remove it or start its name with \`_\`
+ no-unused-vars#2 [unsafe fix] 3: \`unused\` is never used; remove it
+ no-debugger [unsafe fix] 2: Remove the \`debugger\` statement
+5 warnings, 1 fixable with --fix
+`);
+});
+
+test('keeps line breaks in the code that a message quotes', () => {
+  writeFileSync(
+    path.join(cwd, 'app.ts'),
+    'declare function read(key: string): { id: number } | null;\nread(`a\n b`).id;\nread(`a b`).id;\n'
+  );
+  expect(run(['lint', '--type-check', '-A', 'all', 'app.ts']).stdout).toBe(
+    String.raw`app.ts
+ error TS2531 2 "read(\`a\n b\`)", 4 "read(\`a b\`)": '$1' is possibly 'null'.
+2 errors
+`.replaceAll('\\`', '`')
+  );
+});
+
 test('tells a name that looks like a placeholder from the names of other findings', () => {
   const declarations = ['const $1 = 2;', 'const alpha = 1;', 'const beta = 2;'];
   const text = '`$1` is never used; remove it';
