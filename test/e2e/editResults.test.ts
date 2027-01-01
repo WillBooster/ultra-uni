@@ -59,20 +59,6 @@ test.each([
   if (language === 'c') expect(await call('lint', 'c', code)).toEqual({ status: 200, body: { result: [] } });
 });
 
-test('reports only other mistakes besides the located semicolon', async () => {
-  const code = 'void f(void) {\n  x = g(1)\n  y = 2; foo bar baz;\n}\n';
-  expect(await call('formatWithDiagnostics', 'c', code)).toMatchObject({
-    body: {
-      result: {
-        diagnostics: [
-          { message: 'Missing ;', start: { line: 2, column: 11 } },
-          { message: 'Unexpected baz before ;', start: { line: 3, column: 18 } },
-        ],
-      },
-    },
-  });
-});
-
 test('reports a missing operand once where only a type fits', async () => {
   const code = 'struct A {\n  using table = ;\n  int b;\n};\n';
   const at = { line: 2, column: 16 };

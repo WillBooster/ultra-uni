@@ -103,18 +103,6 @@ test('names what it cannot parse when the brackets balance', async () => {
 });
 
 test.each([
-  ['javascript', 'const a = 1 2 /* x */ // y\n  ;\n', 'Unexpected 2 before ;'],
-  ['python', 'a = 1 2 # x\nb = 3\n', 'Unexpected 2 before b'],
-])('names the code after a comment in %s', async (language, source, message) => {
-  expect(await syntaxErrors(language, source)).toEqual([{ line: 1, message }]);
-});
-
-test('reports an error before a conditional directive once', async () => {
-  const source = 'void f(void) {\n  x = 1\n#ifdef A\n  b();\n#else\n  c();\n#endif\n}\n';
-  expect(await syntaxErrors('c', source)).toEqual([{ line: 2, message: 'Unexpected 1 before b' }]);
-});
-
-test.each([
   ['typescript', '', '`\nselect 1\n`'],
   ['typescript', '', '`\n${a} 1\n`'],
   ['php', '<?php ', '<<<A\nselect 1\nA'],

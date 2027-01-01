@@ -34,15 +34,6 @@ impl Incomplete {
         let missing = self.separator.unwrap_or("operand");
         (self.at..self.at, format!("Missing {missing}"))
     }
-
-    /// A token that completes most code, which is a guess for an operand.
-    pub fn token(self) -> &'static str {
-        self.separator.unwrap_or("0")
-    }
-
-    pub fn complete(self, source: &str) -> String {
-        [&source[..self.at], self.token(), &source[self.at..]].concat()
-    }
 }
 
 /// The grammar accepts a call on its own line as a possible macro. A missing
@@ -90,9 +81,11 @@ pub fn confirmed(
         .filter(|suspicion| checked.insert(suspicion.incomplete))
         .take(1 + MOST_BYTES / (source.len() + 1))
         .map(|suspicion| suspicion.incomplete)
-        .find(|incomplete| {
-            incomplete.separator.is_none()
-                || errors_of(&incomplete.complete(source)).len() < errors.len()
+        .find(|&Incomplete { at, separator }| {
+            separator.is_none_or(|separator| {
+                let completed = [&source[..at], separator, &source[at..]].concat();
+                errors_of(&completed).len() < errors.len()
+            })
         })
 }
 

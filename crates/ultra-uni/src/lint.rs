@@ -594,12 +594,7 @@ pub fn sorted(mut diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
     diagnostics.sort_by(|a, b| {
         (a.start, a.end, a.rule, &a.message).cmp(&(b.start, b.end, b.rule, &b.message))
     });
-    // The code after an unexpected token can differ between configurations.
-    let is_unexpected =
-        |it: &Diagnostic| it.rule == "syntax-error" && it.message.starts_with("Unexpected ");
-    diagnostics.dedup_by(|a, b| {
-        a == b || (a.start, a.end) == (b.start, b.end) && is_unexpected(a) && is_unexpected(b)
-    });
+    diagnostics.dedup();
     diagnostics
 }
 
@@ -694,52 +689,16 @@ fn check_broken(
 
 /// The visible grammar errors, excluding the separate HTML end-tag check.
 pub(crate) fn grammar_problems(code: &str, root: Node) -> Vec<Problem> {
-    let comments = OnceCell::new();
     let mut problems = Vec::new();
     walk_syntax_errors(root, |node| {
         let message = if node.is_error() {
-            let comments = comments.get_or_init(|| comment_ranges(root));
-            unexpected(code, node.byte_range(), comments)
+            syntax::unexpected(code, node.byte_range())
         } else {
             format!("Missing {}", node.kind())
         };
         problems.push((node.byte_range(), message));
     });
     problems
-}
-
-fn comment_ranges(root: Node) -> Vec<Range<usize>> {
-    let mut comments = Vec::new();
-    walk(root, |node, _| {
-        let is_comment = node.is_extra() && node.kind().contains("comment");
-        if is_comment {
-            comments.push(node.byte_range());
-        }
-        !is_comment
-    });
-    comments
-}
-
-fn unexpected(code: &str, range: Range<usize>, comments: &[Range<usize>]) -> String {
-    let message = syntax::unexpected(code, range.clone());
-    let mut rest = code[range.end..].trim_start();
-    let following = comments.partition_point(|comment| comment.start < range.end);
-    for comment in &comments[following..] {
-        if comment.start != code.len() - rest.len() {
-            break;
-        }
-        rest = code[comment.end..].trim_start();
-    }
-    let word = rest.find(|c: char| !c.is_alphanumeric() && c != '_');
-    let next = match word {
-        Some(0) | None => rest.chars().next().map_or(0, char::len_utf8),
-        Some(end) => end,
-    };
-    if next == 0 || !message.starts_with("Unexpected") {
-        return message;
-    }
-    // A parser can skip the token before the one that it did not expect.
-    format!("{message} before {}", &rest[..next])
 }
 
 fn missing_end_tags(code: &str, root: Node) -> Vec<Problem> {

@@ -901,8 +901,8 @@ fn format_edit(language: &str, source: &str, options: FormatOptions) -> Result<E
             diagnostics: Vec::new(),
         },
         Err(error) => {
-            let mut diagnostics = match error.incomplete {
-                Some(incomplete) => diagnose_incomplete(language, source, incomplete)?,
+            let mut diagnostics = match error.problem {
+                Some(problem) => lint::syntax_errors(source, [problem]),
                 None => diagnose(language, source, &lint::Options::default())?,
             };
             diagnostics.retain(|diagnostic| diagnostic.rule == "syntax-error");
@@ -917,42 +917,18 @@ fn format_edit(language: &str, source: &str, options: FormatOptions) -> Result<E
     })
 }
 
-/// What is missing at the place that the formatter found, and what is still wrong in the code with
-/// it. The grammar often reports the same mistake at other tokens.
-fn diagnose_incomplete(
-    language: &str,
-    source: &str,
-    incomplete: formatter::Incomplete,
-) -> Result<Vec<lint::Diagnostic>, String> {
-    let located = lint::syntax_errors(source, [incomplete.problem()]);
-    let completed = incomplete.complete(source);
-    let mut diagnostics = diagnose(language, &completed, &lint::Options::default())?;
-    let (at, added) = (located[0].start, incomplete.token().len() as u32);
-    // The token may not be one that fits there, and only the located problem is about the source.
-    diagnostics.retain(|diagnostic| diagnostic.start > at || diagnostic.end <= at);
-    for position in diagnostics
-        .iter_mut()
-        .flat_map(|it| [&mut it.start, &mut it.end])
-    {
-        if position.line == at.line && position.column > at.column {
-            position.column -= added;
-        }
-    }
-    diagnostics.extend(located);
-    Ok(lint::sorted(diagnostics))
-}
-
 /// Why a file cannot be formatted.
 struct FormatError {
     message: String,
-    incomplete: Option<formatter::Incomplete>,
+    /// The syntax error, if the formatter located it.
+    problem: Option<brackets::Problem>,
 }
 
 impl From<String> for FormatError {
     fn from(message: String) -> Self {
         Self {
             message,
-            incomplete: None,
+            problem: None,
         }
     }
 }
@@ -968,7 +944,7 @@ fn format_source(
         Some(Err(formatter::Rejection::IncompleteStatement(incomplete))) => {
             return Err(FormatError {
                 message: SYNTAX_ERROR.to_owned(),
-                incomplete: Some(incomplete),
+                problem: Some(incomplete.problem()),
             });
         }
         _ => {}
