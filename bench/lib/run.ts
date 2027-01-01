@@ -91,9 +91,7 @@ async function runMissingSessions(root: string, conditions: Condition[], options
   // A killed run leaves transcripts without a record.
   const unrecorded = listTranscripts(options.out).length - records.length;
   let spent = records.reduce((total, record) => total + costBound(record), unrecorded * options.limits.maxBudgetUsd);
-  let failure: unknown;
   const runAttempt = async (job: Job, attempt: number): Promise<SessionRecord> => {
-    if (failure) throw failure;
     // A session in flight can still spend its own budget.
     if (spent + options.limits.maxBudgetUsd * options.concurrency > options.maxTotalUsd) {
       throw new Error(
@@ -110,22 +108,45 @@ async function runMissingSessions(root: string, conditions: Condition[], options
     console.log(describeRecord(record));
     return record;
   };
+  await runWorkers(queue, options, runAttempt);
+}
+
+async function runWorkers(
+  queue: Job[],
+  { out, concurrency }: RunOptions,
+  runAttempt: (job: Job, attempt: number) => Promise<SessionRecord>
+): Promise<void> {
+  let failure: unknown;
+  const runUnlessFailed: typeof runAttempt = async (job, attempt) => {
+    if (failure) throw failure;
+    return runAttempt(job, attempt);
+  };
   const work = async () => {
     for (let job = queue.shift(); job; job = queue.shift()) {
-      const first = listTranscripts(options.out).filter((name) => name.startsWith(transcriptPrefix(job))).length + 1;
-      let record = await runAttempt(job, first);
-      for (let attempt = first + 1; record.end === 'infrastructure'; attempt++) {
-        if (attempt >= first + maxAttempts) throw new Error(`${maxAttempts} attempts failed: ${record.detail}`);
-        record = await runAttempt(job, attempt);
-      }
+      await repeatJob(job, out, runUnlessFailed);
     }
   };
   // The other workers finish and record their sessions, but start no more.
   const stop = (error: unknown) => {
     failure ??= error;
   };
-  await Promise.all(Array.from({ length: options.concurrency }, () => work().catch(stop)));
+  await Promise.all(Array.from({ length: concurrency }, () => work().catch(stop)));
   if (failure) throw failure;
+}
+
+async function repeatJob(
+  job: Job,
+  out: string,
+  runAttempt: (job: Job, attempt: number) => Promise<SessionRecord>
+): Promise<void> {
+  const first = listTranscripts(out).filter((name) => name.startsWith(transcriptPrefix(job))).length + 1;
+  let detail = '';
+  for (let attempt = first; attempt < first + maxAttempts; attempt++) {
+    const record = await runAttempt(job, attempt);
+    if (record.end !== 'infrastructure') return;
+    ({ detail } = record);
+  }
+  throw new Error(`${maxAttempts} attempts failed: ${detail}`);
 }
 
 function listTranscripts(out: string): string[] {

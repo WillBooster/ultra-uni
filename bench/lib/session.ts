@@ -215,7 +215,8 @@ export function readTranscript(text: string, condition: Condition, ending: Endin
   });
   const snapshot = results.at(-1);
   const suffix = readResponses(events.slice((snapshot?.index ?? -1) + 1));
-  const final = ending === 'exited' && suffix.length === 0 ? snapshot : undefined;
+  const isCutOff = events.includes(undefined);
+  const final = ending === 'exited' && !isCutOff && suffix.length === 0 ? snapshot : undefined;
   if (final?.startup_failure_reason) throw new Error(`Claude Code did not start: ${final.startup_failure_reason}`);
   const denied = new Set(results.flatMap((one) => one.permission_denials.map((denial) => denial.tool_use_id)));
   return {
@@ -243,14 +244,14 @@ export function findProgram(name: string): string {
   return execFileSync('sh', ['-c', `command -v ${name}`], { encoding: 'utf8' }).trim();
 }
 
-/** A session that was killed can end with half an event. */
+/** A session that was interrupted can end with half an event, which becomes `undefined`. */
 function parseEvents(text: string): unknown[] {
   const lines = text.split('\n').filter((line) => line.startsWith('{'));
   return lines.flatMap((line, index): unknown[] => {
     try {
       return [JSON.parse(line)];
     } catch (error) {
-      if (index === lines.length - 1) return [];
+      if (index === lines.length - 1) return [undefined];
       throw error;
     }
   });

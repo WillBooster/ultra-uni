@@ -33,10 +33,12 @@ test('adds the responses after the last result of a killed session, whose last e
   const response = JSON.stringify({ type: 'assistant', message: { id: 'b', usage } });
   const first = result(3, 1000, 0.01, []);
   expect(readTranscript(`${first}\n{"type":"assis`, condition, 'timeout').costUsd).toBeUndefined();
-  expect(readTranscript(`${first}\n{"type":"assis`, condition, 'killed')).toMatchObject({
-    end: 'infrastructure',
-    costUsd: undefined,
-  });
+  for (const ending of ['killed', 'exited'] as const) {
+    expect(readTranscript(`${first}\n{"type":"assis`, condition, ending)).toMatchObject({
+      end: 'infrastructure',
+      costUsd: undefined,
+    });
+  }
   const transcript = [first, response, response, '{"type":"assis'].join('\n');
   expect(readTranscript(transcript, condition, 'timeout')).toMatchObject({
     end: 'limit',
