@@ -52,19 +52,21 @@ pub(super) fn run(
             lint.insert(path.clone(), Vec::new());
             continue;
         };
-        if let Some(format) = options.format {
-            format_file(path, language, source, format)?;
-        }
+        let rejection = match options.format {
+            Some(format) => format_file(path, language, source, format)?,
+            None => Vec::new(),
+        };
         if shared && js::supports(language) {
             continue;
         }
-        let findings = if options.fix.is_some() && js::supports(language) {
+        let mut findings = if options.fix.is_some() && js::supports(language) {
             let result = edit(language, source, &options.lint)?;
             *source = result.code;
             result.diagnostics
         } else {
             lint_source(language, source, &options.lint)?
         };
+        replace_syntax_errors(&mut findings, rejection, &options.lint);
         lint.insert(path.clone(), findings);
     }
     let checks = match options.project {
@@ -84,6 +86,21 @@ pub(super) fn run(
         },
     };
     Ok(Results { files, checks })
+}
+
+/// The formatter can locate what the linter accepts or sees at other tokens.
+fn replace_syntax_errors(
+    findings: &mut Vec<lint::Diagnostic>,
+    mut rejection: Vec<lint::Diagnostic>,
+    options: &lint::Options,
+) {
+    if rejection.is_empty() {
+        return;
+    }
+    options.apply(&mut rejection);
+    findings.retain(|finding| finding.rule != "syntax-error");
+    findings.extend(rejection);
+    *findings = lint::sorted(std::mem::take(findings));
 }
 
 fn format_file(

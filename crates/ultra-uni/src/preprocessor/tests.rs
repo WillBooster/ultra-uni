@@ -53,11 +53,12 @@ fn configurations_share_the_search_for_a_missing_bracket() {
     let messages: Vec<_> = diagnostics.iter().map(|it| it.message.as_str()).collect();
     assert_eq!(messages, ["Missing } to close the { on line 2"]);
     let parses = ((1 << 20) - left) / source.len();
-    assert!(parses < 8, "{parses} more parses");
+    assert!((1..8).contains(&parses), "{parses} more parses");
 }
 
 #[test]
 fn reports_errors_without_a_budget_to_locate_brackets() {
     let (_, diagnostics, _) = diagnose_eight_configurations(0);
-    assert!(diagnostics.iter().any(|it| it.rule == "syntax-error"));
+    assert!(!diagnostics.is_empty());
+    assert!(diagnostics.iter().all(|it| it.message == "Missing }"));
 }

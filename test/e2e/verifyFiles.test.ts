@@ -119,6 +119,16 @@ test('keeps malformed and unrecognized inputs while processing other files', asy
   }
 });
 
+test('reports the syntax error that only the formatter finds', async () => {
+  const files = { 'a.c': 'void run(void) {\n  prepare(1);\n  start(2)\n  return;\n}\n' };
+  for (const options of [{ format: {} }, { format: {}, fix: 'safe', project: {} }] as const) {
+    expect(await verifyFiles(files, options)).toMatchObject({
+      status: 200,
+      body: { result: { files, lint: { 'a.c': [{ message: 'Missing ;', start: { line: 3, column: 11 } }] } } },
+    });
+  }
+});
+
 test('keeps edits and project checks opt-in and rejects invalid settings', async () => {
   const files = { 'app.ts': 'if (!!x) f(); export const n: number = false;' };
   expect(await verifyFiles(files)).toMatchObject({
