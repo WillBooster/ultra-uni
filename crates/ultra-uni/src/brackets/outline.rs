@@ -4,6 +4,7 @@ use std::ops::Range;
 
 use tree_sitter::Node;
 
+use crate::format::is_literal_kind;
 use crate::syntax::SyntaxTree;
 use crate::tree::walk;
 
@@ -56,11 +57,14 @@ pub struct Bracket {
 const TAB: u32 = 4;
 
 impl Outline {
-    pub fn from_tree_sitter(code: &str, root: Node) -> Self {
+    pub fn from_tree_sitter(language: &str, code: &str, root: Node) -> Self {
         let mut builder = Builder::new(code);
         walk(root, |node, _| {
             let is_comment = node.is_extra() && node.kind().contains("comment");
             if !is_comment && node.child_count() > 0 {
+                if node.start_position().row < node.end_position().row {
+                    builder.part(language, node);
+                }
                 return true;
             }
             // A parser that cannot read a token makes an error of it.
@@ -85,6 +89,13 @@ struct Builder<'s> {
     code: &'s str,
     outline: Outline,
     line_end: usize,
+    /// The literals around the current token and the code in them, the innermost last.
+    parts: Vec<Part>,
+}
+
+struct Part {
+    range: Range<usize>,
+    is_literal: bool,
 }
 
 impl<'s> Builder<'s> {
@@ -93,7 +104,29 @@ impl<'s> Builder<'s> {
             code,
             outline: Outline::default(),
             line_end: 0,
+            parts: Vec::new(),
         }
+    }
+
+    fn part(&mut self, language: &str, node: Node) {
+        let kind = node.kind();
+        let is_code = kind.contains("interpolation") || kind.contains("substitution");
+        if is_code || is_literal_kind(language, kind) {
+            let range = node.byte_range();
+            self.parts.retain(|part| part.range.end > range.start);
+            self.parts.push(Part {
+                range,
+                is_literal: !is_code,
+            });
+        }
+    }
+
+    /// Whether the line that starts at `line_start` continues the text of a literal.
+    fn is_in_literal(&self, line_start: usize) -> bool {
+        let mut parts = self.parts.iter().rev();
+        parts
+            .find(|part| (part.range.start + 1..part.range.end).contains(&line_start))
+            .is_some_and(|part| part.is_literal)
     }
 
     fn leaf(&mut self, mut range: Range<usize>, is_named: bool, is_comment: bool) {
@@ -131,8 +164,10 @@ impl<'s> Builder<'s> {
                 width + 1
             }
         });
+        let is_in_literal = self.is_in_literal(line_start);
         let outline = &mut self.outline;
-        let is_literal = token_start < line_start
+        let is_literal = is_in_literal
+            || token_start < line_start
             || outline.end as usize > line_start
             || outline.code_end as usize == line_start && line_start > 0
             || !self.code[line_start..start].trim_start().is_empty();

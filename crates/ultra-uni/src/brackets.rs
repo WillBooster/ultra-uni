@@ -305,16 +305,28 @@ fn missing_beside(
 
 impl Parsed {
     /// Takes the tree, because two trees of a large file do not fit in the memory of a Worker.
-    pub fn from_tree_sitter(language: &str, code: &str, tree: Tree) -> Self {
+    /// The outline is empty unless `needs_outline` for the problems.
+    pub fn from_tree_sitter(
+        language: &str,
+        code: &str,
+        tree: Tree,
+        needs_outline: impl FnOnce(&[Problem]) -> bool,
+    ) -> Self {
         let root = tree.root_node();
         let mut findings = Vec::new();
         crate::rules::check(language, code, root, |node, rule, message| {
             findings.push((node.byte_range(), rule, message));
         });
+        let problems = crate::lint::grammar_problems(code, root);
+        let outline = if needs_outline(&problems) {
+            Outline::from_tree_sitter(language, code, root)
+        } else {
+            Outline::default()
+        };
         Self {
-            problems: crate::lint::grammar_problems(code, root),
+            problems,
             findings,
-            outline: Outline::from_tree_sitter(code, root),
+            outline,
         }
     }
 

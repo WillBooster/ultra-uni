@@ -114,12 +114,14 @@ test('reports an error before a conditional directive once', async () => {
   expect(await syntaxErrors('c', source)).toEqual([{ line: 2, message: 'Unexpected 1 before b' }]);
 });
 
-test('ignores the indentation of text in literals', async () => {
-  const queries = Array.from({ length: 8 }, (_, index) => `  q${index}(\`\nselect 1\n\`);\n`).join('');
-  const source = `function f() {\n${queries}  if (a) {\n    b();\n  c();\n}\nfunction g() {}\n`;
-  expect(await syntaxErrors('typescript', source)).toEqual([
-    { line: 27, message: 'Missing } to close the { on line 26' },
-  ]);
+test.each([
+  ['typescript', '', '`\nselect 1\n`'],
+  ['typescript', '', '`\n${a} 1\n`'],
+  ['php', '<?php ', '<<<A\nselect 1\nA'],
+])('ignores the indentation of text in %s literals', async (language, start, text) => {
+  const queries = `  q(${text});\n`.repeat(8);
+  const source = `${start}function f() {\n${queries}  if (1) {\n    b();\n  c();\n}\nfunction g() {}\n`;
+  expect(await syntaxErrors(language, source)).toEqual([{ line: 27, message: 'Missing } to close the { on line 26' }]);
 });
 
 test('reports a stray bracket in a file without any other token', async () => {

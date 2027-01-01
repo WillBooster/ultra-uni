@@ -666,10 +666,17 @@ fn check_broken(
 ) -> (Vec<Problem>, Vec<Finding>) {
     let parse = |text: &str| {
         let tree = crate::parse::parse(language, text).ok()?.1?;
-        Some(Parsed::from_tree_sitter(language, text, tree))
+        let needs_outline = |problems: &[Problem]| !problems.is_empty();
+        Some(Parsed::from_tree_sitter(
+            language,
+            text,
+            tree,
+            needs_outline,
+        ))
     };
     let text = corrected.as_ref().map_or(code, |it| &it.text);
-    let mut parsed = Parsed::from_tree_sitter(language, text, tree);
+    let needs_outline = |problems: &[Problem]| !brackets.knows(corrected.as_ref(), problems);
+    let mut parsed = Parsed::from_tree_sitter(language, text, tree, needs_outline);
     // A bracket that another configuration lacks can be right in this one.
     if corrected.is_some()
         && !brackets.knows(corrected.as_ref(), &parsed.problems)
