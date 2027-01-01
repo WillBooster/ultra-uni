@@ -258,7 +258,7 @@ class SemVer {`,
       if (this[part] !== other[part]) return part
     }
     if (this.comparePre(other) !== 0) return 'prerelease'
-    return this.compareBuild(other) === 0 ? null : 'build'
+    return this.build.join('.') === other.build.join('.') ? null : 'build'
   }
 
   isStable () {

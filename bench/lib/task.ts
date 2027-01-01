@@ -14,6 +14,7 @@ export interface Edit {
 /**
  * Deletes the `nth` occurrence of `bracket` after the first occurrence of `after`.
  * Positions count brackets, not characters, because both formatters have already laid the file out.
+ * A line that holds nothing else goes too, because only one linter reports the spaces that would show the place.
  */
 export interface Breakage {
   file: string;
@@ -86,5 +87,10 @@ export function breakBracket(source: string, { after, bracket, nth }: Breakage):
     index = source.indexOf(bracket, index + 1);
     assert.ok(index !== -1, `Missing bracket ${nth} after: ${after}`);
   }
-  return source.slice(0, index) + source.slice(index + 1);
+  const lineStart = source.lastIndexOf('\n', index) + 1;
+  const lineEnd = source.indexOf('\n', index) + 1;
+  const isAlone = source.slice(lineStart, lineEnd).trim() === bracket;
+  return isAlone
+    ? source.slice(0, lineStart) + source.slice(lineEnd)
+    : source.slice(0, index) + source.slice(index + 1);
 }

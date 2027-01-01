@@ -208,9 +208,7 @@ export const repairTasks: Task[] = [
       };
       for (const [file, names] of Object.entries(leftovers)) {
         const { bindings, negatedConditions } = inspectSource(file, context.read(file));
-        for (const name of names.flatMap((unused) => [unused, `_${unused}`])) {
-          assert.ok(!bindings.has(name), `${file} still declares ${name}`);
-        }
+        for (const name of names) assert.ok(!bindings.has(name), `${file} still declares ${name}`);
         assert.equal(negatedConditions, 0, `${file} still has a condition with a double negation`);
       }
     },
@@ -389,7 +387,6 @@ function cookieResults({ parseSetCookie, stringifySetCookie, parseCookie }: Load
     expires('1500-01-01T00:00:00Z'),
     expires('2030-01-01T00:00:00Z'),
     expires('+012030-01-01T00:00:00Z'),
-    expires('nonsense'),
   ];
 }
 

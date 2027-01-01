@@ -29,9 +29,11 @@ ${finalCheck}`,
       {
         file: 'src/index.ts',
         find: '    index = endIdx + 1;\n  }\n\n  return setCookie;',
-        replace: `    const key = ({ expires: 'expires', priority: 'priority', samesite: 'sameSite' } as const)[
-      attr.toLowerCase() as 'expires'
-    ];
+        replace: `    const key = new Map([
+      ['expires', 'expires'],
+      ['priority', 'priority'],
+      ['samesite', 'sameSite'],
+    ] as const).get(attr.toLowerCase() as 'expires');
     if (options?.strict && key) {
       const own = parseSetCookie(\`a=b;\${str.slice(index, endIdx)}\`);
       if (own[key] === undefined) throw new TypeError(\`cookie attribute is invalid: \${attr}\`);
@@ -77,7 +79,10 @@ const wrong: ParseOptions = { strict: 'yes' };`);
         assert.deepEqual(parseSetCookie(header), expected);
         assert.deepEqual(parseSetCookie(header, { strict: false }), expected);
       }
-      assert.deepEqual(parseSetCookie('a=b; Foo=; Bar', { strict: true }), { name: 'a', value: 'b' });
+      assert.deepEqual(parseSetCookie('a=b; Foo=; Bar; constructor=x; __proto__', { strict: true }), {
+        name: 'a',
+        value: 'b',
+      });
       assert.equal(parseSetCookie('a=b; Max-Age=1', { strict: true, decode: () => 'B' }).value, 'B');
     },
   },
