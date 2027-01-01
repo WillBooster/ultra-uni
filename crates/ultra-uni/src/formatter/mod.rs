@@ -128,6 +128,7 @@ use self::printer::Printed;
 pub use self::quotes::{normalize_quotes, requote};
 use self::regions::Region;
 use crate::{
+    brackets::Problem,
     parse,
     preprocessor::{self, Recovery},
     syntax::{Node, SyntaxTree, css::parse_declarations},
@@ -393,7 +394,7 @@ pub enum Normalized<'a> {
 pub enum Rejection {
     ParseFailed(String),
     SyntaxError,
-    IncompleteStatement,
+    IncompleteStatement(Problem),
     TooDeep,
     /// The output would take too much memory.
     TooLarge,

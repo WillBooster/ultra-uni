@@ -163,8 +163,8 @@ fn layout(
     if !is_laid_out {
         return Err(Rejection::SyntaxError);
     }
-    if errors::confirms(source, &suspicions, errors_of) {
-        return Err(Rejection::IncompleteStatement);
+    if let Some(problem) = errors::confirmed(source, &suspicions, errors_of) {
+        return Err(Rejection::IncompleteStatement(problem));
     }
     output::keep_covered_lines(source, tokens, &mut gaps);
     output::keep_disabled(source, tokens, &mut gaps);

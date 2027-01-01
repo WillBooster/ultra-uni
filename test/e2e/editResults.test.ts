@@ -42,6 +42,17 @@ test.each([
   expect(result.result.code).toBe(code);
 });
 
+test('locates a missing semicolon that only the formatter rejects', async () => {
+  const code = 'void run(void) {\n  prepare(1);\n  start(2)\n  return;\n}\n';
+  expect(await call('lint', 'c', code)).toEqual({ status: 200, body: { result: [] } });
+  const at = { line: 3, column: 11 };
+  const diagnostics = [{ rule: 'syntax-error', severity: 'error', message: 'Missing ;', start: at, end: at }];
+  expect(await call('formatWithDiagnostics', 'c', code)).toEqual({
+    status: 200,
+    body: { result: { code, diagnostics } },
+  });
+});
+
 test('uses formatter acceptance and propagates operational errors', async () => {
   expect(await call('formatWithDiagnostics', 'json', '{x:1}')).toEqual({
     status: 200,
