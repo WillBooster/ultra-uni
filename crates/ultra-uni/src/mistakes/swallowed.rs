@@ -474,54 +474,49 @@ fn ruby_uses_error(file: File, handler: Node) -> bool {
 
 /// Whether success returns a value, so that the caller sees none after an error.
 fn returns_value(tried: Node) -> bool {
-    let mut found = false;
-    let mut count = 0;
-    walk(tried, |node, _| {
-        count += 1;
+    finds(tried, |node| {
         let kind = node.kind();
-        found |= matches!(kind, "return_statement" | "return_expression" | "return")
+        let returns = matches!(kind, "return_statement" | "return_expression" | "return")
             && node.named_child_count() > 0;
-        !found && !is_scope(kind) && count < MAX_NODES
-    });
-    found
+        (returns, !is_scope(kind))
+    })
 }
 
 fn throws(tried: Node) -> bool {
-    let mut found = false;
-    let mut count = 0;
-    walk(tried, |node, _| {
-        count += 1;
+    finds(tried, |node| {
         let kind = node.kind();
-        found |= matches!(
-            kind,
-            "throw" | "throw_statement" | "throw_expression" | "raise_statement"
-        );
         let conditional = ["if", "switch", "match", "when", "try"]
             .iter()
             .any(|branch| kind.starts_with(branch));
-        !found && !conditional && count < MAX_NODES
-    });
-    found
+        let throws = matches!(
+            kind,
+            "throw" | "throw_statement" | "throw_expression" | "raise_statement"
+        );
+        (throws, !conditional)
+    })
 }
 
 /// Whether `tried` can leave its function or an iteration of the loop around it.
 fn leaves(tried: Node) -> bool {
+    finds(tried, |node| {
+        let kind = node.kind();
+        let leaves = ["return", "break", "continue"].iter().any(|word| {
+            kind.strip_prefix(word)
+                .is_some_and(|rest| matches!(rest, "" | "_statement" | "_expression"))
+        });
+        (leaves, !is_scope(kind))
+    })
+}
+
+/// Searches `tried`. `judge` tells whether a node is what is sought and whether to look inside it.
+fn finds(tried: Node, judge: impl Fn(Node) -> (bool, bool)) -> bool {
     let mut found = false;
     let mut count = 0;
     walk(tried, |node, _| {
         count += 1;
-        let kind = node.kind();
-        found |= [
-            "return_statement",
-            "return_expression",
-            "break_statement",
-            "continue_statement",
-            "return",
-            "break",
-            "continue",
-        ]
-        .contains(&kind);
-        !found && !is_scope(kind) && count < MAX_NODES
+        let (is_sought, descends) = judge(node);
+        found |= is_sought;
+        !found && descends && count < MAX_NODES
     });
     found
 }
@@ -814,23 +809,18 @@ fn ruby_clause<'a>(file: File<'a>, keyword: Node<'a>) -> Option<Handler<'a>> {
 
 /// Whether the code before `rescue` raises an error unconditionally, as in a test.
 fn ruby_raises(file: File, rescue: Node) -> bool {
-    let mut found = false;
-    let mut count = 0;
-    let Some(tried) = rescue.parent() else {
-        return false;
-    };
-    walk(tried, |node, _| {
-        count += 1;
-        let kind = node.kind();
-        found |= node.start_byte() < rescue.start_byte()
-            && kind == "identifier"
-            && file.text(node) == "raise";
-        let conditional = ["if", "unless", "case", "rescue"]
-            .iter()
-            .any(|branch| kind.starts_with(branch));
-        !found && !conditional && count < MAX_NODES
-    });
-    found
+    rescue.parent().is_some_and(|tried| {
+        finds(tried, |node| {
+            let kind = node.kind();
+            let raises = node.start_byte() < rescue.start_byte()
+                && kind == "identifier"
+                && file.text(node) == "raise";
+            let conditional = ["if", "unless", "case", "rescue"]
+                .iter()
+                .any(|branch| kind.starts_with(branch));
+            (raises, !conditional)
+        })
+    })
 }
 
 /// `if err != nil {}`.
