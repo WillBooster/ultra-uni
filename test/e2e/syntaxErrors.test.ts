@@ -102,6 +102,13 @@ test('names what it cannot parse when the brackets balance', async () => {
   ]);
 });
 
+test.each([
+  ['javascript', 'const a = 1 2 /* x */ // y\n  ;\n', 'Unexpected 2 before ;'],
+  ['python', 'a = 1 2 # x\nb = 3\n', 'Unexpected 2 before b'],
+])('names the code after a comment in %s', async (language, source, message) => {
+  expect(await syntaxErrors(language, source)).toEqual([{ line: 1, message }]);
+});
+
 async function syntaxErrors(language: string, source: string): Promise<{ line: number; message: string }[]> {
   const { body } = await call('lint', language, source);
   const { result } = body as { result: { rule: string; message: string; start: { line: number } }[] };

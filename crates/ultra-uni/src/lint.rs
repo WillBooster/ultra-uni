@@ -682,10 +682,12 @@ fn check_broken(
 
 /// The visible grammar errors, excluding the separate HTML end-tag check.
 pub(crate) fn grammar_problems(code: &str, root: Node) -> Vec<Problem> {
+    let comments = OnceCell::new();
     let mut problems = Vec::new();
     walk_syntax_errors(root, |node| {
         let message = if node.is_error() {
-            unexpected(code, node.byte_range())
+            let comments = comments.get_or_init(|| comment_ranges(root));
+            unexpected(code, node.byte_range(), comments)
         } else {
             format!("Missing {}", node.kind())
         };
@@ -694,9 +696,28 @@ pub(crate) fn grammar_problems(code: &str, root: Node) -> Vec<Problem> {
     problems
 }
 
-fn unexpected(code: &str, range: Range<usize>) -> String {
+fn comment_ranges(root: Node) -> Vec<Range<usize>> {
+    let mut comments = Vec::new();
+    walk(root, |node, _| {
+        let is_comment = node.is_extra() && node.kind().contains("comment");
+        if is_comment {
+            comments.push(node.byte_range());
+        }
+        !is_comment
+    });
+    comments
+}
+
+fn unexpected(code: &str, range: Range<usize>, comments: &[Range<usize>]) -> String {
     let message = syntax::unexpected(code, range.clone());
-    let rest = code[range.end..].trim_start();
+    let mut rest = code[range.end..].trim_start();
+    let following = comments.partition_point(|comment| comment.start < range.end);
+    for comment in &comments[following..] {
+        if comment.start != code.len() - rest.len() {
+            break;
+        }
+        rest = code[comment.end..].trim_start();
+    }
     let word = rest.find(|c: char| !c.is_alphanumeric() && c != '_');
     let next = match word {
         Some(0) | None => rest.chars().next().map_or(0, char::len_utf8),
