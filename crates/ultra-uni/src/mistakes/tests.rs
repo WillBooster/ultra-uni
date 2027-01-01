@@ -83,6 +83,9 @@ fn reports_elisions_in_scripts_and_styles_of_markup() {
     for language in ["html", "vue"] {
         assert_lines(language, source, ELIDED, &[2, 6]);
         assert_lines(language, source, "no-empty", &[3]);
+        let source =
+            "<script>\n// eslint-disable-next-line no-empty\ntry { a() } catch {}\n</script>\n";
+        assert_lines(language, source, "no-empty", &[]);
     }
 }
 
@@ -317,6 +320,9 @@ fn accepts_handlers_that_say_why_they_discard_the_error() {
     }
     for source in [
         "try {\n  a();\n} catch (e) {\n  try {\n    close();\n  } catch {}\n  throw e;\n}\n",
+        "let a = {};\ntry {\n  a = JSON.parse(b);\n} catch {}\nc(a);\n",
+        "function a(b) {\n  if (b) {\n    try {\n      b = JSON.parse(b);\n    } catch {}\n    c(b);\n  }\n}\n",
+        "function a() {\n  try {\n    return new XMLHttpRequest();\n  } catch {}\n}\n",
         "function closeQuietly(a) {\n  try {\n    a.close();\n  } catch {}\n}\n",
         "try {\n  a();\n  /*eslint no-empty:0*/\n} catch (e) {}\n",
         "for (const a of b) {\n  try {\n    c(a);\n  } catch {}\n} // ignore\n",
@@ -444,6 +450,7 @@ fn reports_python_names_that_nothing_defines() {
         "class A[T]:\n    b: T\ntype C = A\n",
         "unknown()  # noqa: F821\n",
         "globals()['a'] = 1\na\n",
+        "hass.states.get(data.get('a'))\n",
     ] {
         assert_lines("python", source, rule, &[]);
     }

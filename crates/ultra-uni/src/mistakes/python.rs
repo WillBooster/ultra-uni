@@ -10,7 +10,7 @@ const BUILTINS: &str = "ArithmeticError AssertionError AttributeError BaseExcept
     apply basestring buffer cmp coerce execfile file intern long raw_input reduce reload unichr unicode xrange StandardError \
     reveal_type reveal_locals _ ngettext get_ipython display get_config In Out dbutils spark sc";
 
-/// Names that a build tool defines in its scripts, which are Python otherwise.
+/// Names that SCons and Home Assistant define in their scripts, which are Python otherwise.
 const HOSTS: &[&str] = &[
     "SConscript",
     "Environment",
@@ -18,6 +18,7 @@ const HOSTS: &[&str] = &[
     "Export",
     "ARGUMENTS",
     "DefaultEnvironment",
+    "hass",
 ];
 
 /// Code that can define names which the file does not show.

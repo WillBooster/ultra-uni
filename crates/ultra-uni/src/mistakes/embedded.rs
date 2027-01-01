@@ -5,6 +5,7 @@ use tree_sitter::Node;
 
 use super::{File, Mistake, check_code};
 use crate::formatter::embedded_language;
+use crate::js;
 use crate::tree::walk;
 
 pub fn check(file: File, mistakes: &mut Vec<Mistake>) {
@@ -46,6 +47,10 @@ fn check_part(file: File, language: &str, node: Node, mistakes: &mut Vec<Mistake
         found = super::check_custom(language, &tree);
     } else if let Ok((_, Some(tree))) = crate::parse::parse(language, text) {
         found = super::check(language, text, text, Some(&tree));
+        if js::supports(language) {
+            let disables = js::suppressions(text, tree.root_node());
+            found.retain(|mistake| !disables(mistake.rule, mistake.range.start));
+        }
     }
     let start = node.start_byte();
     mistakes.extend(found.into_iter().map(|mistake| Mistake {

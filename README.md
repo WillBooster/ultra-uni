@@ -370,7 +370,7 @@ lint('javascript', source, { rules: { 'no-debugger': 'error', 'no-unused-vars': 
 
 #### Swallowed errors
 
-`no-empty` and `swallowed-error` report a handler without code. They accept one that explains itself: with a comment in it, on its line, or next to it if that comment is about failure; with an error name that starts with `ignore`, `expected`, `tolerated` or `optional`; or with a function name such as `closeQuietly`, `tryParse` or `test_save_with_exception`. They also accept an empty handler when the code after it handles the error, as in `try { return read(); } catch {} return fallback;`, when the `try` block throws on purpose, and for cleanup in a handler that throws the first error again.
+`no-empty` and `swallowed-error` report a handler without code. They accept one that explains itself: with a comment in it, on its line, or next to it if that comment is about failure; with an error name that starts with `ignore`, `expected`, `tolerated` or `optional`; or with a function name such as `closeQuietly`, `tryParse` or `test_save_with_exception`. They also accept an empty handler when the code after it handles the error, as in `try { return read(); } catch {} return fallback;`, when the function returns a value only on success, when the `try` block ends by assigning a variable that later code reads, when the `try` block throws on purpose, and for cleanup in a handler that throws the first error again.
 
 A handler for a specific type, such as `except ValueError: pass`, names the failure that the code expects, so no rule reports it. Only the broad types below count.
 
@@ -380,7 +380,7 @@ A handler for a specific type, such as `except ValueError: pass`, names the fail
 | Java, Kotlin, JSP                                                              | `catch` of `Exception`, `Throwable`, `RuntimeException`, `Error`, `IOException`, `SQLException`, `InterruptedException`, `ExecutionException`, `GeneralSecurityException` or `ReflectiveOperationException`, unless the name is `_` |
 | C#                                                                             | `catch {}` and `catch (Exception)` without `when`                                                                                                                                                                                   |
 | PHP                                                                            | `catch` of `Exception`, `Throwable` or `Error`, unless later code reads the variable                                                                                                                                                |
-| Dart                                                                           | `catch (e) {}`, `on Exception {}` and `on Error {}`, unless the name is `_`                                                                                                                                                         |
+| Dart                                                                           | `catch (e) {}`, `on Object {}`, `on Exception {}` and `on Error {}`, with or without `catch (e)`, unless the name is `_`                                                                                                            |
 | C, C++                                                                         | `catch (...)`, `catch (const std::exception&)` and `__except`                                                                                                                                                                       |
 | Python                                                                         | `except:`, `except Exception:` and `except BaseException:` with only `pass` or `...`                                                                                                                                                |
 | Ruby                                                                           | `rescue` without a type, or of `StandardError` or `Exception`, unless later code reads the variable                                                                                                                                 |
@@ -397,7 +397,7 @@ A handler for a specific type, such as `except ValueError: pass`, names the fail
 
 #### Python names
 
-`undefined-name` reports a name only if no scope in the file binds it, and once per file. It skips files with syntax errors, star imports, `exec` or `globals()`, and lines with `noqa`. `mutable-argument-default` needs a change of the parameter in the function, such as `items.append(item)`, and accepts names for caches and private names.
+`undefined-name` reports a name only if no scope in the file binds it, and once per file. It skips scripts of SCons and Home Assistant, which supply names of their own, files with syntax errors, star imports, `exec` or `globals()`, and lines with `noqa`. `mutable-argument-default` needs a change of the parameter in the function, such as `items.append(item)`, and accepts names for caches and private names.
 
 No rule reports `@ts-ignore`, because the source does not show whether the error it hides is one of the code or of a type declaration.
 

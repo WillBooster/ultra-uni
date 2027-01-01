@@ -278,8 +278,8 @@ impl Handler<'_> {
             || says(&documentation(file, self.node), POLICIES)
     }
 
-    /// Whether success leaves the surrounding code, so that the code after the handler is what
-    /// handles the error, as in `try { return read(); } catch {} return fallback;`.
+    /// Whether the code after the handler or the caller handles the error, as in
+    /// `try { return read(); } catch {} return fallback;`.
     fn has_fallback(&self, file: File) -> bool {
         let Some(tried) = self.tried else {
             return false;
@@ -291,7 +291,37 @@ impl Handler<'_> {
                 .iter()
                 .any(|call| file.text(*last).contains(call))
         });
-        fails || throws(tried) || leaves(tried) && continues(statement_of(tried))
+        fails
+            || throws(tried)
+            || returns_value(tried)
+            || leaves(tried) && continues(statement_of(tried))
+            || self.keeps_value(file, tried)
+    }
+
+    /// Whether the last statement assigns a variable that later code reads, which has its earlier
+    /// value after an error, as in `let a = {}; try { a = read(); } catch {} use(a);`.
+    fn keeps_value(&self, file: File, tried: Node) -> bool {
+        let last = code_children(tried)
+            .into_iter()
+            .rfind(|child| child.end_byte() <= self.node.start_byte());
+        let assigned = last
+            .and_then(|last| match last.kind() {
+                "expression_statement" => last.named_child(0),
+                _ => Some(last),
+            })
+            .filter(|node| node.kind().starts_with("assignment"))
+            .and_then(|node| {
+                node.child_by_field_name("left")
+                    .or_else(|| node.named_child(0))
+            })
+            .map_or("", |target| file.text(target));
+        !assigned.is_empty()
+            && assigned
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '$' | ',' | ' ' | '(' | ')'))
+            && assigned
+                .split([',', ' ', '(', ')'])
+                .any(|name| !name.is_empty() && is_read_after(file, self.node, name))
     }
 }
 
@@ -308,6 +338,20 @@ fn cleans_up(node: Node) -> bool {
             )
         })
         .is_some_and(throws)
+}
+
+/// Whether success returns a value, so that the caller sees none after an error.
+fn returns_value(tried: Node) -> bool {
+    let mut found = false;
+    let mut count = 0;
+    walk(tried, |node, _| {
+        count += 1;
+        let kind = node.kind();
+        found |= matches!(kind, "return_statement" | "return_expression" | "return")
+            && node.named_child_count() > 0;
+        !found && !is_scope(kind) && count < MAX_NODES
+    });
+    found
 }
 
 /// The statement that holds `tried` and its handler. In Ruby they share one node.
@@ -500,7 +544,7 @@ fn catches_everything(file: File, clause: Node, body: Node) -> bool {
             })
 }
 
-/// Whether PHP or Ruby code after a handler reads the variable of its error, which stays defined.
+/// Whether code after a handler in the same function reads the variable `name`.
 fn is_read_after(file: File, handler: Node, name: &str) -> bool {
     let end = std::iter::successors(handler.parent(), Node::parent)
         .find(|node| is_scope(node.kind()))
