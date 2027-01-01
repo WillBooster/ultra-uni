@@ -91,7 +91,9 @@ async function runMissingSessions(root: string, conditions: Condition[], options
   // A killed run leaves transcripts without a record.
   const unrecorded = listTranscripts(options.out).length - records.length;
   let spent = records.reduce((total, record) => total + costBound(record), unrecorded * options.limits.maxBudgetUsd);
+  let failure: unknown;
   const runAttempt = async (job: Job, attempt: number): Promise<SessionRecord> => {
+    if (failure) throw failure;
     // A session in flight can still spend its own budget.
     if (spent + options.limits.maxBudgetUsd * options.concurrency > options.maxTotalUsd) {
       throw new Error(
@@ -118,10 +120,12 @@ async function runMissingSessions(root: string, conditions: Condition[], options
       }
     }
   };
-  const outcomes = await Promise.allSettled(Array.from({ length: options.concurrency }, () => work()));
-  for (const outcome of outcomes) {
-    if (outcome.status === 'rejected') throw outcome.reason;
-  }
+  // The other workers finish and record their sessions, but start no more.
+  const stop = (error: unknown) => {
+    failure ??= error;
+  };
+  await Promise.all(Array.from({ length: options.concurrency }, () => work().catch(stop)));
+  if (failure) throw failure;
 }
 
 function listTranscripts(out: string): string[] {

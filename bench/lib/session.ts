@@ -100,6 +100,9 @@ const bashCallSchema = z.object({
 });
 const toolResultSchema = z.object({ type: z.literal('tool_result'), tool_use_id: z.string(), content: z.unknown() });
 
+/** How the process of a session ended: by itself, at our time limit, or by a signal from elsewhere. */
+type Ending = 'exited' | 'timeout' | 'killed';
+
 const agentTools = ['Bash', 'Edit', 'Read', 'Write'];
 
 export function promptFor(task: Task, condition: Condition): string {
@@ -182,43 +185,45 @@ export async function runSession(
     env: claudeEnvironment(workspace),
     stdio: ['ignore', log, log],
   });
-  const timer = setTimeout(() => child.kill('SIGKILL'), limits.timeoutMs);
-  let timedOut = false;
+  let ending: Ending = 'exited';
+  const timer = setTimeout(() => {
+    ending = 'timeout';
+    child.kill('SIGKILL');
+  }, limits.timeoutMs);
   timer.unref();
   await new Promise<void>((resolve, reject) => {
     child.once('error', reject);
     child.once('close', (_code, signal) => {
-      timedOut = signal === 'SIGKILL';
+      if (signal && ending !== 'timeout') ending = 'killed';
       resolve();
     });
   });
   clearTimeout(timer);
   fs.closeSync(log);
   const text = fs.readFileSync(transcript, 'utf8');
-  return { ...readTranscript(text, condition, timedOut), durationMs: Date.now() - startedAt };
+  return { ...readTranscript(text, condition, ending), durationMs: Date.now() - startedAt };
 }
 
-export function readTranscript(
-  text: string,
-  condition: Condition,
-  timedOut: boolean
-): Omit<SessionResult, 'durationMs'> {
+export function readTranscript(text: string, condition: Condition, ending: Ending): Omit<SessionResult, 'durationMs'> {
   const events = parseEvents(text);
   const init = events.flatMap((event) => initSchema.safeParse(event).data ?? [])[0];
   if (init) assertIsolated(init);
   // A session can report several results. Usage and cost are running totals, and the rest covers one result.
-  const results = events.flatMap((event) => resultSchema.safeParse(event).data ?? []);
-  const result = results.at(-1);
-  if (result?.startup_failure_reason) throw new Error(`Claude Code did not start: ${result.startup_failure_reason}`);
-  const lastResult = events.findLastIndex((event) => resultSchema.safeParse(event).success);
-  const unreported = readResponses(events.slice(lastResult + 1));
+  const results = events.flatMap((event, index) => {
+    const result = resultSchema.safeParse(event).data;
+    return result ? [{ ...result, index }] : [];
+  });
+  const snapshot = results.at(-1);
+  const suffix = readResponses(events.slice((snapshot?.index ?? -1) + 1));
+  const final = ending === 'exited' && suffix.length === 0 ? snapshot : undefined;
+  if (final?.startup_failure_reason) throw new Error(`Claude Code did not start: ${final.startup_failure_reason}`);
   const denied = new Set(results.flatMap((one) => one.permission_denials.map((denial) => denial.tool_use_id)));
   return {
-    ...classifyEnd(result, timedOut),
-    tokens: countTokens(result, unreported),
-    costUsd: timedOut || unreported.length > 0 ? undefined : result?.total_cost_usd,
+    ...classifyEnd(final, ending),
+    tokens: countTokens(snapshot, suffix),
+    costUsd: final?.total_cost_usd,
     claudeVersion: init?.claude_code_version,
-    turns: results.reduce((total, one) => total + one.num_turns, unreported.length),
+    turns: results.reduce((total, one) => total + one.num_turns, suffix.length),
     deniedCalls: denied.size,
     exposed: text.includes(benchDirectory),
     ...measureToolUse(events, condition, denied),
@@ -257,10 +262,10 @@ function readResponses(events: unknown[]): z.infer<typeof responseSchema>['messa
   return [...new Map(messages.map(({ id, usage }) => [id, usage])).values()];
 }
 
-/** Adds the responses that came after the last result to its totals. */
+/** Adds the responses that came after a result to its totals. */
 function countTokens(
   result: z.infer<typeof resultSchema> | undefined,
-  unreported: ReturnType<typeof readResponses>
+  suffix: ReturnType<typeof readResponses>
 ): Tokens {
   const tokens = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
   for (const usage of Object.values(result?.modelUsage ?? {})) {
@@ -269,7 +274,7 @@ function countTokens(
     tokens.cacheWrite += usage.cacheCreationInputTokens;
     tokens.output += usage.outputTokens;
   }
-  for (const usage of unreported) {
+  for (const usage of suffix) {
     tokens.input += usage.input_tokens;
     tokens.cacheRead += usage.cache_read_input_tokens;
     tokens.cacheWrite += usage.cache_creation_input_tokens;
@@ -287,10 +292,10 @@ function assertIsolated(init: z.infer<typeof initSchema>): void {
 
 function classifyEnd(
   result: z.infer<typeof resultSchema> | undefined,
-  timedOut: boolean
+  ending: Ending
 ): Pick<SessionResult, 'end' | 'detail'> {
-  if (timedOut) return { end: 'limit', detail: 'timeout' };
-  if (!result) return { end: 'infrastructure', detail: 'no result' };
+  if (ending === 'timeout') return { end: 'limit', detail: 'timeout' };
+  if (!result) return { end: 'infrastructure', detail: `${ending} without a final result` };
   const detail = [result.subtype, result.terminal_reason, result.api_error_status].filter(Boolean).join(' ');
   const hasRun = Object.keys(result.modelUsage).length > 0;
   if (!hasRun || result.api_error_status || result.terminal_reason === 'api_error') {
