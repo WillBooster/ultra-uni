@@ -109,6 +109,7 @@ const lintCommand = defineCommand({
   epilogue: `Findings are grouped by file and message. A message is stated where it first occurs, with $1 in place
 of the names that follow each line number. A column follows the line number unless the finding starts
 where the quoted names first occur in the line, or at its first code if it has none of them.
+Lines over 200 characters always have a column.
 ${changedHelp}
 Only selected JS, TS, TSX and package.json files under the current directory
 form the project that --type-aware and --type-check analyze.`,
