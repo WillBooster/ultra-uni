@@ -289,6 +289,7 @@ fn token_kind<'a>(node: Node<'a>, text: &str, parent: &str, field: Option<&str>)
         {
             "identifier"
         }
+        ("identifier", "bitpack", _, Some("layout")) => "bitpack",
         (kind, ..) => kind,
     }
 }
