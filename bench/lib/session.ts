@@ -100,8 +100,8 @@ const bashCallSchema = z.object({
 });
 const toolResultSchema = z.object({ type: z.literal('tool_result'), tool_use_id: z.string(), content: z.unknown() });
 
-/** How the process of a session ended: by itself, at our time limit, or by a signal from elsewhere. */
-type Ending = 'exited' | 'timeout' | 'killed';
+/** How the process of a session ended: with exit code 0, with another one, at our time limit, or by a signal from elsewhere. */
+type Ending = 'exited' | 'failed' | 'timeout' | 'killed';
 
 const agentTools = ['Bash', 'Edit', 'Read', 'Write'];
 
@@ -193,8 +193,8 @@ export async function runSession(
   timer.unref();
   await new Promise<void>((resolve, reject) => {
     child.once('error', reject);
-    child.once('close', (_code, signal) => {
-      if (signal && ending !== 'timeout') ending = 'killed';
+    child.once('close', (code, signal) => {
+      if (ending !== 'timeout' && code !== 0) ending = signal ? 'killed' : 'failed';
       resolve();
     });
   });
@@ -216,7 +216,9 @@ export function readTranscript(text: string, condition: Condition, ending: Endin
   const snapshot = results.at(-1);
   const suffix = readResponses(events.slice((snapshot?.index ?? -1) + 1));
   const isCutOff = events.includes(undefined);
-  const final = ending === 'exited' && !isCutOff && suffix.length === 0 ? snapshot : undefined;
+  // Claude Code exits with an error code exactly when its final result is an error.
+  const hasFinished = ending === 'exited' || (ending === 'failed' && snapshot?.is_error);
+  const final = hasFinished && !isCutOff && suffix.length === 0 ? snapshot : undefined;
   if (final?.startup_failure_reason) throw new Error(`Claude Code did not start: ${final.startup_failure_reason}`);
   const denied = new Set(results.flatMap((one) => one.permission_denials.map((denial) => denial.tool_use_id)));
   return {

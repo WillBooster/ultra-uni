@@ -48,6 +48,13 @@ test('adds the responses after the last result of a killed session, whose last e
   });
 });
 
+test('accepts only an error as the final result of a failed process', () => {
+  const success = result(3, 1000, 0.01, []);
+  expect(readTranscript(success, condition, 'failed')).toMatchObject({ end: 'infrastructure', costUsd: undefined });
+  const limit = { ...(JSON.parse(success) as object), subtype: 'error_max_turns', is_error: true };
+  expect(readTranscript(JSON.stringify(limit), condition, 'failed')).toMatchObject({ end: 'limit', costUsd: 0.01 });
+});
+
 test('does not count a session that never reached the model', () => {
   const failure = { ...(JSON.parse(result(0, 0, 0, [])) as object), is_error: true, modelUsage: {} };
   expect(readTranscript(JSON.stringify(failure), condition, 'exited')).toMatchObject({ end: 'infrastructure' });
