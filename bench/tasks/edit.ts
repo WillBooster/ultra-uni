@@ -418,7 +418,17 @@ ${finalCheck}`,
       queue.enqueue(5);
       assert.equal(queue.peek(), 4);
       assert.deepEqual([...queue.drain()], [4, 5]);
-      // In linear time, this exceeds the time limit of a check by far.
+      // Copying or walking the queue each time exceeds the time limit of a check. Bun is too fast for that at moving the
+      // entries of an array.
+      for (const method of ['unshift', 'splice'] as const) {
+        const original = Array.prototype[method] as (...args: unknown[]) => unknown;
+        Object.defineProperty(Array.prototype, method, {
+          value(this: unknown[], ...args: unknown[]) {
+            assert.ok(this.length < 1000 || (method === 'splice' && args[0] !== 0), `${method} moves all entries`);
+            return original.apply(this, args);
+          },
+        });
+      }
       const count = 500_000;
       for (let value = 0; value < count; value++) queue.enqueueFront(value);
       assert.equal(queue.size, count);
