@@ -69,7 +69,7 @@
     "verify-full": "bun wb verify --full"
   },
   "dependencies": {
-    "ignore": "7.0.17"
+    "ignore": "7.0.18"
   },
   "devDependencies": {
     "@semantic-release/commit-analyzer": "14.0.0",
@@ -92,8 +92,8 @@
   },
   "overrides": {
     "@semantic-release/npm": "npm:@willbooster/wb@26.0.2",
-    "sharp": "0.35.5",
-    "undici": "7.30.1",
+    "sharp": "0.35.6",
+    "undici": "7.30.5",
     "ws": "8.23.4"
   }
 }
