@@ -5,7 +5,9 @@ use std::ops::Range;
 
 use tree_sitter::Node;
 
-use super::normalize::{is_optional_punctuation, normalize_plain_string};
+use super::normalize::{
+    Frame, PendingComma, is_optional_semicolon, normalize_plain_string, pending_comma,
+};
 use crate::language::Profile;
 use crate::lint::{LineIndex, Position};
 use crate::metrics::{self, Detail, Scan, ScanMode, Step};
@@ -336,81 +338,138 @@ fn owned_tokens(
     statements: &[Statement],
     profile: &Profile,
 ) -> Vec<Vec<Token>> {
-    let mut owned: Vec<Vec<Token>> = statements.iter().map(|_| Vec::new()).collect();
-    let mut open: Vec<usize> = Vec::new();
-    let mut next = 0;
-    let mut kinds = KindCache::new();
-    walk(root, |node, _| {
-        let (kind, dependency) = kinds.get(node.kind_id(), || {
+    let mut collector = TokenCollector {
+        source,
+        statements,
+        profile,
+        owned: statements.iter().map(|_| Vec::new()).collect(),
+        open: Vec::new(),
+        next: 0,
+        kinds: KindCache::new(),
+        ancestors: Vec::new(),
+        comma: None,
+    };
+    walk(root, |node, depth| collector.visit(node, depth));
+    collector.finish()
+}
+
+struct TokenCollector<'a> {
+    source: &'a str,
+    statements: &'a [Statement],
+    profile: &'a Profile,
+    owned: Vec<Vec<Token>>,
+    open: Vec<usize>,
+    next: usize,
+    kinds: KindCache<(Kind, Dependency)>,
+    ancestors: Vec<Frame<'a>>,
+    comma: Option<PendingComma>,
+}
+
+impl<'a> TokenCollector<'a> {
+    fn visit(&mut self, node: Node<'a>, depth: usize) -> bool {
+        self.ancestors.truncate(depth);
+        let (kind, dependency) = self.kinds.get(node.kind_id(), || {
             (Kind::of(node.kind()), Dependency::of(node.kind()))
         });
-        let is_dependency = dependency != Dependency::No && names_dependency(node, source, profile);
-        if node.is_named() && kind == Kind::Comment || is_dependency {
+        if node.is_named() && kind == Kind::Comment {
+            return false;
+        }
+        if dependency != Dependency::No && names_dependency(node, self.source, self.profile) {
+            self.flush_comma(None);
+            self.record_child(node);
             return false;
         }
         if !kind.is_token(node) {
+            self.record_child(node);
+            self.ancestors
+                .push(Frame::new(node, &self.ancestors, self.profile));
             return true;
         }
-        let range = node.byte_range();
-        let close = |open: &mut Vec<usize>, start: usize| {
-            let count = (open.iter()).rposition(|&unit| statements[unit].range.end > start);
-            open.truncate(count.map_or(0, |last| last + 1));
-        };
-        while let Some(statement) = statements
-            .get(next)
-            .filter(|statement| statement.range.start <= range.start)
-        {
-            close(&mut open, statement.range.start);
-            open.push(next);
-            next += 1;
-        }
-        close(&mut open, range.start);
-        if let Some(&owner) = open.last()
-            && !range.is_empty()
-        {
-            push_token(
-                &mut owned[owner],
-                node,
-                kind,
-                &source[range],
-                source,
-                profile,
-            );
-        }
+        self.visit_token(node, depth, kind);
+        self.record_child(node);
         false
-    });
-    owned
-}
-
-fn push_token(
-    tokens: &mut Vec<Token>,
-    node: Node,
-    kind: Kind,
-    text: &str,
-    source: &str,
-    profile: &Profile,
-) {
-    if is_optional_punctuation(node, text, source, profile) {
-        return;
     }
-    let class = kind.class(node, text);
-    let normalized = (class == Class::Literal)
-        .then(|| {
-            profile
-                .string_quotes
-                .and_then(|quotes| normalize_plain_string(node, text, quotes))
-        })
-        .flatten();
-    let hashed = normalized.as_deref().unwrap_or(text);
-    tokens.push(Token {
-        class,
-        jsx_text: node.kind() == "jsx_text",
-        text: Hash::token(class, hashed),
-        lines: (
-            node.start_position().row as u32 + 1,
-            node.end_position().row as u32 + 1,
-        ),
-    });
+
+    fn visit_token(&mut self, node: Node<'a>, depth: usize, kind: Kind) {
+        let range = node.byte_range();
+        let start = range.start;
+        let text = &self.source[range];
+        if !text.is_empty() {
+            self.flush_comma(Some((node, depth, text)));
+        }
+        while let Some(statement) = self
+            .statements
+            .get(self.next)
+            .filter(|statement| statement.range.start <= start)
+        {
+            self.close_until(statement.range.start);
+            self.open.push(self.next);
+            self.next += 1;
+        }
+        self.close_until(start);
+        if let Some(&owner) = self.open.last()
+            && !text.is_empty()
+        {
+            self.push_token(owner, (node, depth, kind), text);
+        }
+    }
+
+    fn close_until(&mut self, start: usize) {
+        let count = (self.open.iter()).rposition(|&unit| self.statements[unit].range.end > start);
+        self.open.truncate(count.map_or(0, |last| last + 1));
+    }
+
+    fn flush_comma(&mut self, next: Option<(Node<'a>, usize, &str)>) {
+        if let Some(pending) = self.comma.take()
+            && !next.is_some_and(|(node, depth, text)| pending.is_closed_by(node, depth, text))
+        {
+            self.owned[pending.owner].push(pending.token);
+        }
+    }
+
+    fn record_child(&mut self, node: Node<'a>) {
+        if let Some(parent) = self.ancestors.last_mut() {
+            parent.record_child(node, self.source);
+        }
+    }
+
+    fn push_token(
+        &mut self,
+        owner: usize,
+        (node, depth, kind): (Node<'a>, usize, Kind),
+        text: &str,
+    ) {
+        if is_optional_semicolon(node, text, &self.ancestors, self.source, self.profile) {
+            return;
+        }
+        let class = kind.class(node, text);
+        let normalized = (class == Class::Literal)
+            .then(|| {
+                self.profile
+                    .string_quotes
+                    .and_then(|quotes| normalize_plain_string(node, text, &self.ancestors, quotes))
+            })
+            .flatten();
+        let hashed = normalized.as_deref().unwrap_or(text);
+        let token = Token {
+            class,
+            jsx_text: node.kind() == "jsx_text",
+            text: Hash::token(class, hashed),
+            lines: (
+                node.start_position().row as u32 + 1,
+                node.end_position().row as u32 + 1,
+            ),
+        };
+        match pending_comma(node, text, depth, &self.ancestors, owner, token) {
+            Ok(pending) => self.comma = Some(pending),
+            Err(token) => self.owned[owner].push(token),
+        }
+    }
+
+    fn finish(mut self) -> Vec<Vec<Token>> {
+        self.flush_comma(None);
+        self.owned
+    }
 }
 
 pub(crate) fn is_identifier(kind: &str) -> bool {
