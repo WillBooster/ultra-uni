@@ -461,7 +461,16 @@ fn is_trailing_comma(node: Node, source: &str) -> bool {
     let Some(parent) = node.parent() else {
         return false;
     };
-    if parent.kind().contains("tuple") && code_children(parent).len() <= 1 {
+    let allow_angle = parent.kind().contains("type_");
+    let is_before_close = next_following_token(node).is_some_and(|next| {
+        !next.is_named()
+            && match &source[next.byte_range()] {
+                ")" | "]" | "}" => true,
+                ">" => allow_angle,
+                _ => false,
+            }
+    });
+    if !is_before_close {
         return false;
     }
     if prev_code_sibling(node).is_none_or(|prev| {
@@ -469,15 +478,15 @@ fn is_trailing_comma(node: Node, source: &str) -> bool {
     }) {
         return false;
     }
-    let allow_angle = parent.kind().contains("type_");
-    next_following_token(node).is_some_and(|next| {
-        !next.is_named()
-            && match &source[next.byte_range()] {
-                ")" | "]" | "}" => true,
-                ">" => allow_angle,
-                _ => false,
-            }
-    })
+    if parent.kind().contains("tuple") {
+        let mut cursor = parent.walk();
+        return parent
+            .named_children(&mut cursor)
+            .filter(|child| !child.is_extra())
+            .nth(1)
+            .is_some();
+    }
+    true
 }
 
 fn next_following_token(mut node: Node) -> Option<Node> {
