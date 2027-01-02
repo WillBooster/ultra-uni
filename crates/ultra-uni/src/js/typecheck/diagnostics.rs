@@ -43,6 +43,13 @@ impl<'a> Project<'a> {
                 K::Yield => self.check_yield(site),
                 K::Binary => self.check_arithmetic(site),
                 K::Arrow => self.check_arrow(site),
+                K::Ident
+                    if self.options.strict
+                        && ast.field_of(id) == F::Parameter
+                        && ast.parent_kind(id) == K::Arrow =>
+                {
+                    self.implicit_any(site)
+                }
                 K::RequiredParam | K::OptionalParam if self.options.strict => {
                     self.implicit_any(site)
                 }
@@ -616,61 +623,6 @@ impl<'a> Project<'a> {
             site.id,
             7010,
             format!("'{name}' implicitly returns 'any'."),
-        ))
-    }
-
-    fn implicit_any(&self, site: Site) -> Option<Issue> {
-        let ast = self.ast(site);
-        let mut pattern = ast.field(site.id, F::Pattern)?;
-        if ast.field(site.id, F::Type).is_some() || ast.field(site.id, F::Value).is_some() {
-            return None;
-        }
-        let function = ast.parent(site.id).and_then(|id| ast.parent(id))?;
-        if ast.kind(function) == K::Method
-            && ast.token(function, "set").is_some()
-            && let Some(name) = self.member_name(site.at(function))
-            && ast.children(ast.parent(function)?).any(|id| {
-                ast.kind(id) == K::Method
-                    && ast.token(id, "get").is_some()
-                    && self.member_name(site.at(id)) == Some(name)
-            })
-        {
-            return None;
-        }
-        if ast.is(function, &[K::Function, K::Arrow]) {
-            if !self.unresolved_callback(site.at(function)) {
-                return None;
-            }
-            if ast.kind(pattern) == K::ObjectPattern {
-                pattern = ast
-                    .children(pattern)
-                    .find(|&id| ast.kind(id) == K::ShorthandPattern)?;
-                return Some(issue(
-                    ast,
-                    pattern,
-                    7031,
-                    format!(
-                        "Binding element '{}' implicitly has type 'any'.",
-                        ast.text(pattern)
-                    ),
-                ));
-            }
-        } else if !ast.is(function, &[K::FunctionDecl, K::GeneratorDecl, K::Method])
-            || ast.parent_kind(function) == K::Object
-        {
-            return None;
-        }
-        if ast.kind(pattern) != K::Ident {
-            return None;
-        }
-        Some(issue(
-            ast,
-            pattern,
-            7006,
-            format!(
-                "Parameter '{}' implicitly has type 'any'.",
-                ast.text(pattern)
-            ),
         ))
     }
 }

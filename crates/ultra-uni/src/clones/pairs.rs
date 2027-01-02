@@ -9,7 +9,7 @@ use super::units::{Class, CloneSource, Hash, Token};
 
 /// The least number of tokens in the consecutive statements that suggest a copy. Statements that
 /// agree in their names are stronger evidence than those that agree in their shape.
-const TEXT_SEED_TOKENS: u32 = 12;
+const TEXT_SEED_TOKENS: u32 = 11;
 const SHAPE_SEED_TOKENS: u32 = 30;
 // An edit inside a statement can change both seeds. Matching one edge still requires a
 // token alignment, so limit the size of the statements it puts into the quadratic comparison.

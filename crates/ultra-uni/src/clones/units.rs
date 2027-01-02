@@ -367,21 +367,194 @@ fn owned_tokens(
         if let Some(&owner) = open.last()
             && !range.is_empty()
         {
-            let text = &source[range];
-            let class = kind.class(node, text);
-            owned[owner].push(Token {
-                class,
-                jsx_text: node.kind() == "jsx_text",
-                text: Hash::token(class, text),
-                lines: (
-                    node.start_position().row as u32 + 1,
-                    node.end_position().row as u32 + 1,
-                ),
-            });
+            push_token(
+                &mut owned[owner],
+                node,
+                kind,
+                &source[range],
+                source,
+                profile,
+            );
         }
         false
     });
     owned
+}
+
+fn push_token(
+    tokens: &mut Vec<Token>,
+    node: Node,
+    kind: Kind,
+    text: &str,
+    source: &str,
+    profile: &Profile,
+) {
+    if is_optional_punctuation(node, text, source, profile) {
+        return;
+    }
+    let class = kind.class(node, text);
+    let normalized = (class == Class::Literal)
+        .then(|| normalize_plain_string(node, text, profile.raw_single_quotes))
+        .flatten();
+    let hashed = normalized.as_deref().unwrap_or(text);
+    tokens.push(Token {
+        class,
+        jsx_text: node.kind() == "jsx_text",
+        text: Hash::token(class, hashed),
+        lines: (
+            node.start_position().row as u32 + 1,
+            node.end_position().row as u32 + 1,
+        ),
+    });
+}
+
+fn is_optional_punctuation(node: Node, text: &str, source: &str, profile: &Profile) -> bool {
+    if node.is_named() {
+        return false;
+    }
+    match text {
+        ";" => is_statement_semicolon(node, profile),
+        "," => is_trailing_comma(node, source),
+        _ => false,
+    }
+}
+
+fn is_statement_semicolon(node: Node, profile: &Profile) -> bool {
+    let Some(parent) = node.parent() else {
+        return false;
+    };
+    if in_for_header(node, parent) {
+        return false;
+    }
+    next_code_sibling(node).is_none() || is_statement_container(parent.kind(), profile)
+}
+
+fn in_for_header(node: Node, parent: Node) -> bool {
+    if parent.kind().contains("for") && next_code_sibling(node).is_some() {
+        return true;
+    }
+    parent.parent().is_some_and(|outer| {
+        outer.kind().contains("for") && outer.child_by_field_name("body") != Some(parent)
+    })
+}
+
+fn is_statement_container(kind: &str, profile: &Profile) -> bool {
+    profile.statement_lists.contains(&kind)
+        || matches!(
+            kind,
+            "program"
+                | "module"
+                | "source_file"
+                | "translation_unit"
+                | "block"
+                | "statement_block"
+                | "statement_list"
+                | "compound_statement"
+                | "declaration_list"
+                | "class_body"
+                | "interface_body"
+                | "object_type"
+        )
+}
+
+fn is_trailing_comma(node: Node, source: &str) -> bool {
+    let Some(parent) = node.parent() else {
+        return false;
+    };
+    if parent.kind().contains("tuple") && code_children(parent).len() <= 1 {
+        return false;
+    }
+    if prev_code_sibling(node).is_none_or(|prev| {
+        !prev.is_named() && matches!(&source[prev.byte_range()], "[" | "(" | "{" | "<" | ",")
+    }) {
+        return false;
+    }
+    let allow_angle = parent.kind().contains("type_");
+    next_following_token(node).is_some_and(|next| {
+        !next.is_named()
+            && match &source[next.byte_range()] {
+                ")" | "]" | "}" => true,
+                ">" => allow_angle,
+                _ => false,
+            }
+    })
+}
+
+fn next_following_token(mut node: Node) -> Option<Node> {
+    for _ in 0..4 {
+        if let Some(mut next) = next_code_sibling(node) {
+            while next.child_count() > 0 {
+                let mut cursor = next.walk();
+                next = next.children(&mut cursor).find(|child| !child.is_extra())?;
+            }
+            return Some(next);
+        }
+        node = node.parent()?;
+    }
+    None
+}
+
+fn next_code_sibling(node: Node) -> Option<Node> {
+    std::iter::successors(node.next_sibling(), |n| n.next_sibling()).find(|n| !n.is_extra())
+}
+
+fn prev_code_sibling(node: Node) -> Option<Node> {
+    std::iter::successors(node.prev_sibling(), |n| n.prev_sibling()).find(|n| !n.is_extra())
+}
+
+fn normalize_plain_string(node: Node, text: &str, raw_single_quotes: bool) -> Option<String> {
+    if !node.kind().contains("string") {
+        return None;
+    }
+    let bytes = text.as_bytes();
+    if bytes.len() < 2 {
+        return None;
+    }
+    let quote = bytes[0];
+    let valid_quote = matches!(quote, b'\'' | b'"')
+        || quote == b'`' && node.kind() == "template_string" && !text.contains('\n');
+    if !valid_quote || bytes[bytes.len() - 1] != quote {
+        return None;
+    }
+    let inner = &text[1..text.len() - 1];
+    if bytes.len() >= 6
+        && inner.as_bytes().starts_with(&[quote, quote])
+        && inner.as_bytes().ends_with(&[quote, quote])
+    {
+        return None;
+    }
+    if quote == b'"' && !inner.contains('\\') {
+        return None;
+    }
+    Some(unescape_plain_string(
+        inner,
+        raw_single_quotes && quote == b'\'',
+    ))
+}
+
+fn unescape_plain_string(inner: &str, raw_single: bool) -> String {
+    let mut out = String::with_capacity(inner.len() + 4);
+    out.push('"');
+    let mut chars = inner.chars();
+    while let Some(ch) = chars.next() {
+        if ch != '\\' {
+            out.push(ch);
+            continue;
+        }
+        match chars.next() {
+            Some(escaped @ ('\'' | '"' | '`')) if !raw_single || escaped == '\'' => {
+                out.push(escaped);
+            }
+            Some('\\') => out.push_str("\\\\"),
+            Some(other) => {
+                out.push_str(if raw_single { "\\\\" } else { "\\" });
+                out.push(other);
+            }
+            None => out.push('\\'),
+        }
+    }
+    out.push('"');
+    out
 }
 
 pub(crate) fn is_identifier(kind: &str) -> bool {

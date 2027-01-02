@@ -142,10 +142,15 @@ fn nan(ctx: &mut Ctx, id: Id, other: Id) {
         .then(|| call_instead(ctx, id, "Number.isNaN", other, ")"))
         .flatten();
     let result = operator.starts_with('!');
+    let advice = if matches!(operator, "==" | "!=") {
+        "`Number.isNaN(x)` for numbers, or `isNaN(x)` to also coerce non-numbers"
+    } else {
+        "`Number.isNaN(x)`"
+    };
     ctx.report_fix(
         "use-isnan",
         id,
-        format!("NaN equals nothing, so this comparison is always {result}; use `Number.isNaN(x)`"),
+        format!("NaN equals nothing, so this comparison is always {result}; use {advice}"),
         fix,
     );
 }

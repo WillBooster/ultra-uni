@@ -77,6 +77,8 @@ pub struct Profile {
     pub uncounted: &'static [&'static str],
     /// Functions that load the module which their argument names.
     pub loaders: &'static [&'static str],
+    /// Whether single-quoted string literals only escape `\'` and `\\`.
+    pub raw_single_quotes: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -145,6 +147,7 @@ const BASE: Profile = Profile {
     bare_bodies: &[],
     uncounted: &[],
     loaders: &[],
+    raw_single_quotes: false,
 };
 
 pub type SyntaxParser = for<'s> fn(&'s str) -> SyntaxTree<'s>;
@@ -845,6 +848,7 @@ const PHP: Profile = Profile {
     logical_operators: &["&&", "||", "and", "or", "??"],
     named_operators: &[("assignment_operator", "??=")],
     stacks_labels: true,
+    raw_single_quotes: true,
     top_level: TopLevel::WithoutOnly(&[
         "php_tag",
         "text_interpolation",
@@ -992,6 +996,7 @@ const RUBY: Profile = Profile {
     ],
     statements: &["elsif", "when", "in_clause", "ensure"],
     loaders: &["autoload", "require", "require_relative"],
+    raw_single_quotes: true,
     ..BASE
 };
 

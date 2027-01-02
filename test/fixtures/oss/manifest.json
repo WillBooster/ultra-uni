@@ -4348,5 +4348,11 @@
     "repository": "https://github.com/llvm/llvm-project",
     "commit": "8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3",
     "path": "llvm/include/llvm/CodeGen/MachORelocation.h"
+  },
+  {
+    "file": "svlangserver-diagnostics.ts",
+    "repository": "https://github.com/imc-trading/svlangserver",
+    "commit": "0e5d6b3bf96412f492efbc0d34957a662a1adb9e",
+    "path": "src/diagnostics.ts"
   }
 ]

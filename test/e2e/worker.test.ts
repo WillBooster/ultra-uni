@@ -2349,3 +2349,67 @@ test.each(['codewars-katas-sudoku.rb', 'advent-of-code-2023-2.rb'])(
     expect(status).toBe(200);
   }
 );
+
+test('reports an invalid #ifndef argument as a syntax-error and lints the rest of the file', async () => {
+  const source = readFileSync(
+    path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'simdutf-portability.h'),
+    'utf8'
+  );
+  const { status, body } = await call('lint', 'cpp', source);
+  expect(status).toBe(200);
+  expect(body).toEqual({
+    result: [
+      {
+        rule: 'syntax-error',
+        severity: 'error',
+        message: 'Expected an identifier after #ifndef; use #if for an expression',
+        start: { line: 64, column: 11 },
+        end: { line: 64, column: 72 },
+      },
+    ],
+  });
+});
+
+test('distinguishes loose NaN equality advice and keeps use-isnan fixes unsafe', async () => {
+  const source = readFileSync(
+    path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'svlangserver-diagnostics.ts'),
+    'utf8'
+  );
+  const { status, body } = await call('lint', 'typescript', source);
+  expect(status).toBe(200);
+  const findings = z
+    .object({
+      result: z.array(
+        z.object({
+          rule: z.string(),
+          message: z.string(),
+          fix: z.string().optional(),
+          start: z.object({ line: z.number() }),
+        })
+      ),
+    })
+    .parse(body).result;
+  expect(findings.filter(({ rule }) => rule === 'use-isnan')).toMatchObject([
+    {
+      rule: 'use-isnan',
+      message:
+        'NaN equals nothing, so this comparison is always true; use `Number.isNaN(x)` for numbers, or `isNaN(x)` to also coerce non-numbers',
+      fix: 'unsafe',
+      start: { line: 83 },
+    },
+    {
+      rule: 'use-isnan',
+      message:
+        'NaN equals nothing, so this comparison is always true; use `Number.isNaN(x)` for numbers, or `isNaN(x)` to also coerce non-numbers',
+      fix: 'unsafe',
+      start: { line: 83 },
+    },
+    {
+      rule: 'use-isnan',
+      message:
+        'NaN equals nothing, so this comparison is always true; use `Number.isNaN(x)` for numbers, or `isNaN(x)` to also coerce non-numbers',
+      fix: 'unsafe',
+      start: { line: 142 },
+    },
+  ]);
+});

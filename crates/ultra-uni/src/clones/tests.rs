@@ -120,13 +120,13 @@ fn matches_lines(groups: &[CloneGroup], first: u32, second: u32) -> bool {
 fn a_gap_limit_counts_inserted_statement_tokens_in_either_copy() {
     let edited = TOTAL.replace("  log.debug", "  notify();\n  log.debug");
     for (a, b) in [(TOTAL, edited.as_str()), (edited.as_str(), TOTAL)] {
-        for max_gap_tokens in [0, 3, 4] {
+        for max_gap_tokens in [0, 2, 3] {
             let options = CloneOptions {
                 max_gap_tokens,
                 ..CloneOptions::default()
             };
             let groups = find_with(&[("a.ts", a), ("b.ts", b)], options);
-            assert_eq!(groups.len(), usize::from(max_gap_tokens == 4));
+            assert_eq!(groups.len(), usize::from(max_gap_tokens == 3));
         }
     }
 }
@@ -492,6 +492,110 @@ fn exact_copies_have_equal_sizes() {
         let tokens = group.copies[0].tokens;
         assert!(group.copies.iter().all(|copy| copy.tokens == tokens));
     }
+}
+
+#[test]
+fn optional_punctuation_and_quote_styles_match_without_merging_distinct_constructs() {
+    let options = CloneOptions {
+        min_tokens: 6,
+        min_similarity: 100,
+        ..CloneOptions::default()
+    };
+    let exact = |path_a: &str, a: &str, path_b: &str, b: &str| {
+        find_with(&[(path_a, a), (path_b, b)], options).len()
+    };
+
+    assert_eq!(
+        exact(
+            "a.ts",
+            "export const build = (a: string, b: string,) => [\n  run('hello', \"it's\", `done`,),\n  { a, b, },\n];\n",
+            "b.ts",
+            "export const build = (a: string, b: string) => [\n  run(\"hello\", 'it\\'s', 'done'),\n  { a, b }\n]\n",
+        ),
+        1
+    );
+    assert_eq!(
+        exact(
+            "a.py",
+            "result = compute('alpha', 'beta',)\n",
+            "b.py",
+            "result = compute(\"alpha\", \"beta\");\n",
+        ),
+        1
+    );
+    assert_eq!(
+        exact(
+            "a.rb",
+            "result = compute('it\\'s', 'a\\\\nb')\n",
+            "b.rb",
+            "result = compute(\"it's\", \"a\\\\nb\");\n",
+        ),
+        1
+    );
+
+    assert_eq!(
+        exact(
+            "a.rb",
+            "result = compute('a\\nb', value)\n",
+            "b.rb",
+            "result = compute(\"a\\nb\", value)\n",
+        ),
+        0
+    );
+    assert_eq!(
+        exact(
+            "a.py",
+            "result = wrap((item,), extra)\n",
+            "b.py",
+            "result = wrap((item), extra)\n",
+        ),
+        0
+    );
+    assert_eq!(
+        exact(
+            "a.js",
+            "const slots = build([,], extra);\n",
+            "b.js",
+            "const slots = build([], extra);\n",
+        ),
+        0
+    );
+    assert_eq!(
+        exact(
+            "a.js",
+            "const count = check('123', extra);\n",
+            "b.js",
+            "const count = check(123, extra);\n",
+        ),
+        0
+    );
+    assert_eq!(
+        exact(
+            "a.js",
+            "for (step();;) { next(item); }\n",
+            "b.js",
+            "for (step();;) { next(item) }\n",
+        ),
+        1
+    );
+    assert_eq!(
+        exact(
+            "a.js",
+            "for (step();;) { next(item); }\n",
+            "b.js",
+            "for (;step();) { next(item); }\n",
+        ),
+        0
+    );
+    assert_eq!(
+        exact(
+            "a.c",
+            "int f(int x) { return check('a', x); }\n",
+            "b.c",
+            "int f(int x) { return check(\"a\", x); }\n",
+        ),
+        0
+    );
 }
 
 #[test]
