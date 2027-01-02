@@ -6,6 +6,6 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-lzma-rust2 = { version = "=0.26.1", default-features = false, features = ["encoder", "std"] }
-wasm-encoder = { version = "=0.258.3", default-features = false, features = ["wasmparser", "std"] }
-wasmparser = { version = "=0.258.3", default-features = false, features = ["std"] }
+lzma-rust2 = { version = "=0.27.0", default-features = false, features = ["encoder", "std"] }
+wasm-encoder = { version = "=0.264.0", default-features = false, features = ["wasmparser", "std"] }
+wasmparser = { version = "=0.264.0", default-features = false, features = ["std"] }
