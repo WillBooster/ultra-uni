@@ -264,6 +264,25 @@ impl<'a> Source<'a> {
             })
             .collect()
     }
+
+    pub fn directive_argument_range(&self, span: &Range<usize>) -> Option<Range<usize>> {
+        let (text, at, end) = self
+            .spliced
+            .as_ref()
+            .map_or((self.code, span.start, span.end), |s| {
+                (s.joined.as_str(), s.offset(span.start), s.offset(span.end))
+            });
+        let slice = text[at..end].trim_end_matches(CSHARP_LINE_TERMINATORS);
+        let mut tokens = Tokens::new(slice).filter(|(_, t)| !is_trivia(t)).skip(2);
+        let (first_start, first) = tokens.next()?;
+        let (last_start, last) = tokens.last().unwrap_or((first_start, first));
+        let map = |logical| {
+            self.spliced
+                .as_ref()
+                .map_or(logical, |s| s.physical_offset(logical))
+        };
+        Some(map(at + first_start)..map(at + last_start + last.len()))
+    }
 }
 
 fn csharp_directives(code: &str) -> Vec<DirectiveLine> {

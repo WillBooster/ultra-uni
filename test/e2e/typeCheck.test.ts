@@ -2,8 +2,9 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { expect, test } from 'vitest';
+import { z } from 'zod';
 
-import { call, checkProject } from '../helpers/worker';
+import { call, checkProject, format } from '../helpers/worker';
 
 test('resolves generic types, re-exports, declarations and JS imports in a Worker', async () => {
   const files = {
@@ -3806,6 +3807,32 @@ test('keeps undefined alongside an unresolved type across compound guards', asyn
   const file = 'reduceFieldsToOptions.tsx';
   const { body } = await checkProject({ [file]: fixture('payload-reduceFieldsToOptions.tsx') });
   expect(body).toMatchObject({ result: { [file]: expect.arrayContaining(lines('TS2322', 258)) } });
+});
+
+test('reports implicit any for unparenthesized arrow parameters and matches diagnostics after format', async () => {
+  const source = fixture('immer-mapset.ts');
+  const before = await checkProject({ 'mapset.ts': source });
+  expect(before.body).toMatchObject({
+    result: {
+      'mapset.ts': expect.arrayContaining([
+        expect.objectContaining({
+          code: 'TS7006',
+          message: "Parameter 'key' implicitly has type 'any'.",
+          start: { line: 110, column: 23 },
+        }),
+      ]),
+    },
+  });
+  const formattedCode = z.string().parse(await format('typescript', source));
+  const after = await checkProject({ 'mapset.ts': formattedCode });
+  const resultSchema = z.object({
+    result: z.object({
+      'mapset.ts': z.array(z.object({ code: z.string(), message: z.string() })),
+    }),
+  });
+  const summary = (response: typeof before): string[] =>
+    resultSchema.parse(response.body).result['mapset.ts'].map(({ code, message }) => `${code}: ${message}`);
+  expect(summary(before)).toEqual(summary(after));
 });
 
 test('excludes all boolean cases and undefined from the default options branch', async () => {

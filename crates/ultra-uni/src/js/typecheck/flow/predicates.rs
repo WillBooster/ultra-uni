@@ -332,10 +332,15 @@ impl<'a> Project<'a> {
             K::This => Some(self.expression(callee.at(id))),
             K::Ident => {
                 let declaration = self.declaration(callee.at(id))?;
-                let is_inferred = (self.ast(declaration)).is(
-                    declaration.id,
-                    &[K::Declarator, K::RequiredParam, K::OptionalParam, K::ForIn],
-                ) && self.field(declaration, F::Type).is_none();
+                let decl_ast = self.ast(declaration);
+                let is_bare_param = decl_ast.kind(declaration.id) == K::Ident
+                    && decl_ast.field_of(declaration.id) == F::Parameter;
+                let is_inferred = (is_bare_param
+                    || decl_ast.is(
+                        declaration.id,
+                        &[K::Declarator, K::RequiredParam, K::OptionalParam, K::ForIn],
+                    ))
+                    && self.field(declaration, F::Type).is_none();
                 (!is_inferred).then(|| self.expression(callee.at(id)))
             }
             K::Member if depth < 16 => {

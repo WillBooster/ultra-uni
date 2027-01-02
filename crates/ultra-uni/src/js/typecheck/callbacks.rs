@@ -110,6 +110,78 @@ impl<'a> Project<'a> {
         self.explicit_receiver(expected).is_none()
     }
 
+    pub(super) fn implicit_any(&self, site: Site) -> Option<Issue> {
+        let ast = self.ast(site);
+        let (mut pattern, function) = self.untyped_parameter(site)?;
+        if self.setter_has_getter(site.at(function)) {
+            return None;
+        }
+        if ast.is(function, &[K::Function, K::Arrow]) {
+            if !self.unresolved_callback(site.at(function)) {
+                return None;
+            }
+            if ast.kind(pattern) == K::ObjectPattern {
+                pattern = ast
+                    .children(pattern)
+                    .find(|&id| ast.kind(id) == K::ShorthandPattern)?;
+                return Some(issue(
+                    ast,
+                    pattern,
+                    7031,
+                    format!(
+                        "Binding element '{}' implicitly has type 'any'.",
+                        ast.text(pattern)
+                    ),
+                ));
+            }
+        } else if !ast.is(function, &[K::FunctionDecl, K::GeneratorDecl, K::Method])
+            || ast.parent_kind(function) == K::Object
+        {
+            return None;
+        }
+        (ast.kind(pattern) == K::Ident).then(|| {
+            issue(
+                ast,
+                pattern,
+                7006,
+                format!(
+                    "Parameter '{}' implicitly has type 'any'.",
+                    ast.text(pattern)
+                ),
+            )
+        })
+    }
+
+    fn untyped_parameter(&self, site: Site) -> Option<(usize, usize)> {
+        let ast = self.ast(site);
+        if ast.kind(site.id) == K::Ident {
+            return Some((site.id, ast.parent(site.id)?));
+        }
+        if ast.field(site.id, F::Type).is_some() || ast.field(site.id, F::Value).is_some() {
+            return None;
+        }
+        Some((
+            ast.field(site.id, F::Pattern)?,
+            ast.parent(site.id).and_then(|id| ast.parent(id))?,
+        ))
+    }
+
+    fn setter_has_getter(&self, method: Site) -> bool {
+        let ast = self.ast(method);
+        ast.kind(method.id) == K::Method
+            && ast.token(method.id, "set").is_some()
+            && self
+                .member_name(method)
+                .zip(ast.parent(method.id))
+                .is_some_and(|(name, parent)| {
+                    ast.children(parent).any(|id| {
+                        ast.kind(id) == K::Method
+                            && ast.token(id, "get").is_some()
+                            && self.member_name(method.at(id)) == Some(name)
+                    })
+                })
+    }
+
     pub(super) fn unresolved_callback(&self, function: Site) -> bool {
         self.untyped_argument(function).unwrap_or(false)
     }

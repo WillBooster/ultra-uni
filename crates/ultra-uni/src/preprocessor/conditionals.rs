@@ -1,6 +1,159 @@
-use super::{Directive, Directives, lexical};
+use super::{
+    Directive, Directives, Header, Problem, Recovery, Repairs,
+    lexical::{self, DirectiveLine, Source},
+    macros::{self, Definition},
+};
 use std::iter::Peekable;
 use std::ops::Range;
+
+// code-gauge-allow functionNcss -- the directive match validates nesting while preserving source offsets
+// code-gauge-allow functionCognitiveComplexity -- the directive match validates nesting while preserving source offsets
+pub(super) fn headers(
+    source: &Source<'_>,
+    language: &str,
+    repairs: &mut Repairs,
+) -> Result<Option<Vec<Header>>, String> {
+    let mut headers = Vec::new();
+    let mut open = Vec::new();
+    let mut conditional = false;
+    let starts: Vec<_> = std::iter::once(0)
+        .chain(source.code.match_indices('\n').map(|(i, _)| i + 1))
+        .collect();
+    for line in source.directives() {
+        let name = line.name.as_str();
+        let original = line.argument.trim();
+        let normalized = macros::normalize_source(original);
+        let argument = normalized.as_ref();
+        let directive = match name {
+            "if" | "ifdef" | "ifndef" => {
+                open.push((line.range.clone(), false));
+                conditional = true;
+                Directive::If(condition_tokens(source, line, argument, repairs)?)
+            }
+            "elif" | "elifdef" | "elifndef" | "else" | "endif" if open.is_empty() => {
+                repairs.skip(line, format!("Unexpected #{name} without #if"))?;
+                continue;
+            }
+            "elif" | "elifdef" | "elifndef" | "else" if open.last().is_some_and(|(_, e)| *e) => {
+                repairs.skip(line, format!("Unexpected #{name} after #else"))?;
+                continue;
+            }
+            "elif" | "elifdef" | "elifndef" => {
+                Directive::Elif(condition_tokens(source, line, argument, repairs)?)
+            }
+            "else" => {
+                if let Some((_, after_else)) = open.last_mut() {
+                    *after_else = true;
+                }
+                Directive::Else
+            }
+            "endif" => {
+                open.pop();
+                Directive::End
+            }
+            "define" => Directive::Define(Definition::parse(argument, language == "csharp")?),
+            "undef" => Directive::Undef(directive_identifier(argument)?.into()),
+            "error" => Directive::Error,
+            "line" if language != "csharp" => Directive::Line(macros::tokens(argument)),
+            n if language != "csharp" && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => {
+                let mut tokens = vec![n.to_owned()];
+                tokens.extend(macros::tokens(argument));
+                Directive::Line(tokens)
+            }
+            _ => continue,
+        };
+        headers.push(Header {
+            line_start: line.line_start,
+            ..Header::new(
+                source,
+                line.range.clone(),
+                (name, original),
+                language,
+                &starts,
+                directive,
+            )
+        });
+    }
+    if !open.is_empty() && repairs.recovery == Recovery::Fail {
+        return Err("Missing #endif".into());
+    }
+    let end = source.code.len();
+    for (range, _) in open.into_iter().rev() {
+        repairs.problems.push(Problem {
+            range,
+            message: "Missing #endif".into(),
+        });
+        let header = Header::new(
+            source,
+            end..end,
+            ("endif", ""),
+            language,
+            &starts,
+            Directive::End,
+        );
+        headers.push(header);
+    }
+    repairs.problems.sort_by_key(|problem| problem.range.start);
+    if !conditional && repairs.problems.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(headers))
+}
+
+fn condition_tokens(
+    source: &Source<'_>,
+    line: &DirectiveLine,
+    argument: &str,
+    repairs: &mut Repairs,
+) -> Result<Vec<String>, String> {
+    let name = line.name.as_str();
+    if matches!(name, "if" | "elif") {
+        return Ok(macros::tokens(argument));
+    }
+    let identifier = match directive_identifier(argument) {
+        Ok(identifier) => identifier.to_owned(),
+        Err(error) => {
+            if repairs.recovery == Recovery::Fail {
+                return Err(error);
+            }
+            let (range, message) = match source.directive_argument_range(&line.range) {
+                Some(range) => {
+                    let alt = if name.starts_with("el") { "elif" } else { "if" };
+                    (
+                        range,
+                        format!(
+                            "Expected an identifier after #{name}; use #{alt} for an expression"
+                        ),
+                    )
+                }
+                None => (
+                    line.range.clone(),
+                    format!("Missing identifier after #{name}"),
+                ),
+            };
+            let placeholder = format!("__ultra_uni_unknown_{}", repairs.problems.len());
+            repairs.problems.push(Problem { range, message });
+            placeholder
+        }
+    };
+    let mut tokens = vec!["defined".into(), "(".into(), identifier, ")".into()];
+    if matches!(name, "ifndef" | "elifndef") {
+        tokens.insert(0, "!".into());
+    }
+    Ok(tokens)
+}
+
+fn directive_identifier(argument: &str) -> Result<&str, String> {
+    let first = lexical::Tokens::new(argument)
+        .next()
+        .map(|(_, t)| t)
+        .unwrap_or("");
+    if lexical::identifier(first) {
+        Ok(first)
+    } else {
+        Err("missing preprocessor identifier".into())
+    }
+}
 
 /// A conditional group as written: the directives that open its arms, in order, and its
 /// `#endif`.

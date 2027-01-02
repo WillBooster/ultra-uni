@@ -222,12 +222,10 @@ test('gauge excludes comment-only lines from clone occurrences and file coverage
 test('gauge signals incomplete complexity when conditional directives were ignored', () => {
   const script = `
     import assert from 'node:assert/strict';
-    import { readFileSync } from 'node:fs';
     import { measureCode } from 'ultra-uni/gauge';
 
-    const report = measureCode(readFileSync(process.argv[1], 'utf8'), { language: 'cpp' });
+    const report = measureCode('#if 1 / 0\\nint f(int x) { if (x) return 1; return 0; }\\n#endif\\n', { language: 'c' });
     assert.equal(report.directivesIgnored, true);
   `;
-  const fixture = path.join(rootDir, 'test/fixtures/oss/simdutf-portability.h');
-  execFileSync('node', ['--input-type=module', '--eval', script, fixture], { cwd: consumerDir });
+  execFileSync('node', ['--input-type=module', '--eval', script], { cwd: consumerDir });
 });

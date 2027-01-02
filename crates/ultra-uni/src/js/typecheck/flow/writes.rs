@@ -125,6 +125,7 @@ pub(in super::super) fn last_writes(ast: &Ast, scopes: &Scopes) -> HashMap<usize
         let declaration = declaration.node;
         let is_let = match ast.kind(declaration) {
             K::Declarator => ast.token(ast.parent(declaration)?, "let").is_some(),
+            K::Ident => ast.field_of(declaration) == F::Parameter,
             kind => matches!(kind, K::RequiredParam | K::OptionalParam),
         };
         let function = function_of(declaration);
