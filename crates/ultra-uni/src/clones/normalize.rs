@@ -316,33 +316,37 @@ fn unescape_plain_string(inner: &str, mode: EscapeMode, directive: bool) -> Stri
     out.push_str(prefix);
     let mut chars = inner.chars();
     while let Some(ch) = chars.next() {
-        if ch != '\\' {
+        if ch == '\\' {
+            push_escape(&mut out, mode, chars.next());
+        } else {
             out.push(ch);
-            continue;
-        }
-        match (mode, chars.next()) {
-            (_, Some('\\')) => out.push_str("\\\\"),
-            (EscapeMode::JavaScript, Some(escaped @ ('\'' | '"' | '`')))
-            | (EscapeMode::BothQuotes, Some(escaped @ ('\'' | '"')))
-            | (EscapeMode::RawSingle, Some(escaped @ '\''))
-            | (EscapeMode::PhpDouble, Some(escaped @ ('"' | '$'))) => out.push(escaped),
-            (EscapeMode::RawSingle, Some(other)) => {
-                out.push_str("\\\\");
-                out.push(other);
-            }
-            (EscapeMode::PhpDouble, Some(other)) if !is_php_double_escape(other) => {
-                out.push_str("\\\\");
-                out.push(other);
-            }
-            (_, Some(other)) => {
-                out.push('\\');
-                out.push(other);
-            }
-            (_, None) => out.push('\\'),
         }
     }
     out.push('"');
     out
+}
+
+fn push_escape(out: &mut String, mode: EscapeMode, next: Option<char>) {
+    match (mode, next) {
+        (_, Some('\\')) => out.push_str("\\\\"),
+        (EscapeMode::JavaScript, Some(escaped @ ('\'' | '"' | '`')))
+        | (EscapeMode::BothQuotes, Some(escaped @ ('\'' | '"')))
+        | (EscapeMode::RawSingle, Some(escaped @ '\''))
+        | (EscapeMode::PhpDouble, Some(escaped @ ('"' | '$'))) => out.push(escaped),
+        (EscapeMode::RawSingle, Some(other)) => {
+            out.push_str("\\\\");
+            out.push(other);
+        }
+        (EscapeMode::PhpDouble, Some(other)) if !is_php_double_escape(other) => {
+            out.push_str("\\\\");
+            out.push(other);
+        }
+        (_, Some(other)) => {
+            out.push('\\');
+            out.push(other);
+        }
+        (_, None) => out.push('\\'),
+    }
 }
 
 fn is_php_double_escape(ch: char) -> bool {

@@ -599,17 +599,36 @@ fn optional_punctuation_and_quote_styles_match_without_merging_distinct_construc
         1
     );
     assert_eq!(
-        exact("a.ts", "if (ok) return 1\n", "b.ts", "if (ok); return 1\n",),
+        exact(
+            "a.ts",
+            "const x = init(ok); if (x) return 1; finish(x);\n",
+            "b.ts",
+            "const x = init(ok); if (x); return 1; finish(x);\n",
+        ),
         0
     );
     assert_eq!(
         exact(
             "a.ts",
-            "while (ok) step()\n",
+            "const x = init(ok); while (x) step(); finish(x);\n",
             "b.ts",
-            "while (ok); step()\n",
+            "const x = init(ok); while (x); step(); finish(x);\n",
         ),
         0
+    );
+    assert_eq!(
+        CloneSource::read("typescript", "if (ok);\n")
+            .unwrap()
+            .tokens
+            .len(),
+        5
+    );
+    assert_eq!(
+        CloneSource::read("typescript", "step();\n")
+            .unwrap()
+            .tokens
+            .len(),
+        3
     );
 }
 
