@@ -395,7 +395,11 @@ fn push_token(
     }
     let class = kind.class(node, text);
     let normalized = (class == Class::Literal)
-        .then(|| normalize_plain_string(node, text, profile.raw_single_quotes))
+        .then(|| {
+            profile
+                .string_quotes
+                .and_then(|quotes| normalize_plain_string(node, text, quotes))
+        })
         .flatten();
     let hashed = normalized.as_deref().unwrap_or(text);
     tokens.push(Token {
@@ -425,9 +429,17 @@ pub(crate) fn is_zig_layout(node: Node, text: &str) -> bool {
 
 /// Whether a string holds no code, so that all of it is one literal.
 fn is_plain(node: Node) -> bool {
+    if matches!(
+        node.kind(),
+        "chained_string" | "concatenated_string" | "string_array"
+    ) {
+        return false;
+    }
     let mut cursor = node.walk();
-    node.named_children(&mut cursor)
-        .all(|child| child.child_count() == 0 && Kind::of(child.kind()) == Kind::Text)
+    node.named_children(&mut cursor).all(|child| {
+        Kind::of(child.kind()) == Kind::Text
+            && (child.child_count() == 0 || child.kind() == "string_content" && is_plain(child))
+    })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

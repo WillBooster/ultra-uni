@@ -620,6 +620,78 @@ fn optional_punctuation_and_quote_styles_match_without_merging_distinct_construc
     );
     assert_eq!(
         exact(
+            "a.py",
+            "result = compute('can\\'t\\nstop', other)\n",
+            "b.py",
+            "result = compute(\"can't\\nstop\", other)\n",
+        ),
+        1
+    );
+    assert_eq!(
+        exact(
+            "a.js",
+            "'use strict'; x = a + b;\n",
+            "b.js",
+            "\"use strict\"; x = a + b;\n",
+        ),
+        1
+    );
+    assert_eq!(
+        exact(
+            "a.js",
+            "'use strict'; x = a + b;\n",
+            "b.js",
+            "`use strict`; x = a + b;\n",
+        ),
+        0
+    );
+    assert_eq!(
+        exact(
+            "a.js",
+            "function f() { \"use strict\"; return 1; }\n",
+            "b.js",
+            "function f() { `use strict`; return 1; }\n",
+        ),
+        0
+    );
+    assert_eq!(
+        exact(
+            "a.php",
+            "<?php $out = str_replace(\"'\", \"\\'\", readline());\n",
+            "b.php",
+            "<?php $out = str_replace(\"'\", \"'\", readline());\n",
+        ),
+        0
+    );
+    assert_eq!(
+        exact(
+            "a.js",
+            "const out = String.raw`a\\'b`;\n",
+            "b.js",
+            "const out = String.raw`a'b`;\n",
+        ),
+        0
+    );
+    assert_eq!(
+        exact(
+            "a.ts",
+            "const out = `import('./${p}'), '${n}'`;\n",
+            "b.ts",
+            "const out = `import('./${p}\"), \"${n}'`;\n",
+        ),
+        0
+    );
+    assert_eq!(
+        exact(
+            "a.py",
+            "result = f\"\"\"{alpha}','{beta}\"\"\"\n",
+            "b.py",
+            "result = f\"\"\"{alpha}\",\"{beta}\"\"\"\n",
+        ),
+        0
+    );
+    assert_eq!(
+        exact(
             "a.js",
             "const slots = build([,], extra);\n",
             "b.js",

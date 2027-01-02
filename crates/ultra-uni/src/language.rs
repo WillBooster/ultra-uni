@@ -77,10 +77,22 @@ pub struct Profile {
     pub uncounted: &'static [&'static str],
     /// Functions that load the module which their argument names.
     pub loaders: &'static [&'static str],
-    /// Whether single-quoted string literals only escape `\'` and `\\`.
-    pub raw_single_quotes: bool,
+    /// Interchangeable string quote rules for clone normalization.
+    pub string_quotes: Option<StringQuotes>,
     /// Whether a semicolon after a block's final expression discards its value.
     pub tail_semicolon_discards_value: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum StringQuotes {
+    /// `'...'`, `"..."`, and untagged single-line `` `...` `` (`\'`, `\"`, `` \` ``).
+    JavaScript,
+    /// `'...'` and `"..."` where both unescape `\'` and `\"`.
+    Standard,
+    /// `'...'` only escapes `\'` and `\\`; `"..."` unescapes `\'` and `\"`.
+    Ruby,
+    /// `'...'` only escapes `\'` and `\\`; `"..."` unescapes `\"` and `\$` (not `\'`).
+    Php,
 }
 
 #[derive(Clone, Copy)]
@@ -149,7 +161,7 @@ const BASE: Profile = Profile {
     bare_bodies: &[],
     uncounted: &[],
     loaders: &[],
-    raw_single_quotes: false,
+    string_quotes: None,
     tail_semicolon_discards_value: false,
 };
 
@@ -495,6 +507,7 @@ const DART: Profile = Profile {
         "yield_each_statement",
         "labeled_statement",
     ],
+    string_quotes: Some(StringQuotes::Standard),
     ..BASE
 };
 
@@ -749,6 +762,7 @@ const JAVASCRIPT: Profile = Profile {
         "with_statement",
     ],
     loaders: &["import", "require"],
+    string_quotes: Some(StringQuotes::JavaScript),
     ..BASE
 };
 
@@ -851,7 +865,7 @@ const PHP: Profile = Profile {
     logical_operators: &["&&", "||", "and", "or", "??"],
     named_operators: &[("assignment_operator", "??=")],
     stacks_labels: true,
-    raw_single_quotes: true,
+    string_quotes: Some(StringQuotes::Php),
     top_level: TopLevel::WithoutOnly(&[
         "php_tag",
         "text_interpolation",
@@ -950,6 +964,7 @@ const PYTHON: Profile = Profile {
         "class_definition",
         "type_alias_statement",
     ],
+    string_quotes: Some(StringQuotes::Standard),
     ..BASE
 };
 
@@ -999,7 +1014,7 @@ const RUBY: Profile = Profile {
     ],
     statements: &["elsif", "when", "in_clause", "ensure"],
     loaders: &["autoload", "require", "require_relative"],
-    raw_single_quotes: true,
+    string_quotes: Some(StringQuotes::Ruby),
     ..BASE
 };
 

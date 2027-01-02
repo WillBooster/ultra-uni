@@ -2,7 +2,8 @@
 
 use tree_sitter::Node;
 
-use crate::language::Profile;
+use crate::language::{Profile, StringQuotes};
+use crate::tree::first_code_child;
 
 pub(super) fn is_optional_punctuation(
     node: Node,
@@ -29,9 +30,9 @@ pub(super) fn is_optional_punctuation(
 pub(super) fn normalize_plain_string(
     node: Node,
     text: &str,
-    raw_single_quotes: bool,
+    quotes: StringQuotes,
 ) -> Option<String> {
-    if !node.kind().contains("string") {
+    if !is_plain_string_literal(node, text, quotes) {
         return None;
     }
     let bytes = text.as_bytes();
@@ -40,7 +41,7 @@ pub(super) fn normalize_plain_string(
     }
     let quote = bytes[0];
     let valid_quote = matches!(quote, b'\'' | b'"')
-        || quote == b'`' && node.kind() == "template_string" && !text.contains('\n');
+        || quote == b'`' && quotes == StringQuotes::JavaScript && node.kind() == "template_string";
     if !valid_quote || bytes[bytes.len() - 1] != quote {
         return None;
     }
@@ -51,12 +52,14 @@ pub(super) fn normalize_plain_string(
     {
         return None;
     }
-    if quote == b'"' && !inner.contains('\\') {
+    let directive = quotes == StringQuotes::JavaScript && is_js_directive(node);
+    if !directive && quote == b'"' && !inner.contains('\\') {
         return None;
     }
     Some(unescape_plain_string(
         inner,
-        raw_single_quotes && quote == b'\'',
+        escape_mode(quotes, quote),
+        directive,
     ))
 }
 
@@ -191,27 +194,114 @@ fn prev_code_sibling(node: Node) -> Option<Node> {
     std::iter::successors(node.prev_sibling(), |n| n.prev_sibling()).find(|n| !n.is_extra())
 }
 
-fn unescape_plain_string(inner: &str, raw_single: bool) -> String {
-    let mut out = String::with_capacity(inner.len() + 4);
-    out.push('"');
+fn is_plain_string_literal(node: Node, text: &str, quotes: StringQuotes) -> bool {
+    match (quotes, node.kind()) {
+        (StringQuotes::JavaScript | StringQuotes::Standard | StringQuotes::Ruby, "string")
+        | (StringQuotes::Php, "string" | "encapsed_string") => true,
+        (StringQuotes::JavaScript, "template_string") => {
+            !text.contains('\n') && !is_tagged_template(node)
+        }
+        (StringQuotes::Standard, "string_literal") => {
+            let mut cursor = node.walk();
+            node.children(&mut cursor)
+                .filter(|child| child.kind() == "string_start")
+                .nth(1)
+                .is_none()
+        }
+        _ => false,
+    }
+}
+
+fn is_tagged_template(node: Node) -> bool {
+    node.parent().is_some_and(|parent| {
+        parent.kind() == "call_expression" && parent.child_by_field_name("arguments") == Some(node)
+    })
+}
+
+fn is_js_directive(node: Node) -> bool {
+    if node.kind() != "string" {
+        return false;
+    }
+    let Some(stmt) = node.parent().filter(|p| p.kind() == "expression_statement") else {
+        return false;
+    };
+    if first_code_child(stmt) != Some(node) {
+        return false;
+    }
+    let Some(container) = stmt.parent() else {
+        return false;
+    };
+    let is_directive_scope = container.kind() == "program"
+        || container.kind() == "statement_block"
+            && container.parent().is_some_and(|owner| {
+                owner.child_by_field_name("body") == Some(container)
+                    && (owner.kind().contains("function")
+                        || matches!(owner.kind(), "method_definition" | "class_static_block"))
+            });
+    is_directive_scope
+        && std::iter::successors(stmt.prev_sibling(), |n| n.prev_sibling())
+            .filter(|n| !n.is_extra() && n.kind() != "{")
+            .all(|prev| {
+                prev.kind() == "expression_statement"
+                    && first_code_child(prev).is_some_and(|expr| expr.kind() == "string")
+            })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EscapeMode {
+    JavaScript,
+    BothQuotes,
+    RawSingle,
+    PhpDouble,
+}
+
+fn escape_mode(quotes: StringQuotes, quote: u8) -> EscapeMode {
+    match (quotes, quote) {
+        (StringQuotes::JavaScript, _) => EscapeMode::JavaScript,
+        (StringQuotes::Ruby | StringQuotes::Php, b'\'') => EscapeMode::RawSingle,
+        (StringQuotes::Php, _) => EscapeMode::PhpDouble,
+        (StringQuotes::Standard | StringQuotes::Ruby, _) => EscapeMode::BothQuotes,
+    }
+}
+
+fn unescape_plain_string(inner: &str, mode: EscapeMode, directive: bool) -> String {
+    let prefix = if directive { "directive:\"" } else { "\"" };
+    let mut out = String::with_capacity(inner.len() + prefix.len() + 4);
+    out.push_str(prefix);
     let mut chars = inner.chars();
     while let Some(ch) = chars.next() {
         if ch != '\\' {
             out.push(ch);
             continue;
         }
-        match chars.next() {
-            Some(escaped @ ('\'' | '"' | '`')) if !raw_single || escaped == '\'' => {
-                out.push(escaped);
-            }
-            Some('\\') => out.push_str("\\\\"),
-            Some(other) => {
-                out.push_str(if raw_single { "\\\\" } else { "\\" });
+        match (mode, chars.next()) {
+            (_, Some('\\')) => out.push_str("\\\\"),
+            (EscapeMode::JavaScript, Some(escaped @ ('\'' | '"' | '`')))
+            | (EscapeMode::BothQuotes, Some(escaped @ ('\'' | '"')))
+            | (EscapeMode::RawSingle, Some(escaped @ '\''))
+            | (EscapeMode::PhpDouble, Some(escaped @ ('"' | '$'))) => out.push(escaped),
+            (EscapeMode::RawSingle, Some(other)) => {
+                out.push_str("\\\\");
                 out.push(other);
             }
-            None => out.push('\\'),
+            (EscapeMode::PhpDouble, Some(other)) if !is_php_double_escape(other) => {
+                out.push_str("\\\\");
+                out.push(other);
+            }
+            (_, Some(other)) => {
+                out.push('\\');
+                out.push(other);
+            }
+            (_, None) => out.push('\\'),
         }
     }
     out.push('"');
     out
+}
+
+fn is_php_double_escape(ch: char) -> bool {
+    matches!(
+        ch,
+        'n' | 'r' | 't' | 'v' | 'e' | 'f' | 'x' | 'u' | '0'..='7'
+    )
 }
