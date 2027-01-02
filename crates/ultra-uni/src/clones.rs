@@ -6,6 +6,7 @@
 //! copies, wherever they are.
 
 mod groups;
+mod normalize;
 mod pairs;
 mod prepared;
 pub(crate) mod project;

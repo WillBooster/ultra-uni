@@ -79,6 +79,8 @@ pub struct Profile {
     pub loaders: &'static [&'static str],
     /// Whether single-quoted string literals only escape `\'` and `\\`.
     pub raw_single_quotes: bool,
+    /// Whether a semicolon after a block's final expression discards its value.
+    pub tail_semicolon_discards_value: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -148,6 +150,7 @@ const BASE: Profile = Profile {
     uncounted: &[],
     loaders: &[],
     raw_single_quotes: false,
+    tail_semicolon_discards_value: false,
 };
 
 pub type SyntaxParser = for<'s> fn(&'s str) -> SyntaxTree<'s>;
@@ -1013,6 +1016,7 @@ const RUST: Profile = Profile {
     cases: &["match_arm"],
     pattern_cases: &["match_arm"],
     statement_lists: &["block"],
+    tail_semicolon_discards_value: true,
     uncounted: &[
         "attribute_item",
         "inner_attribute_item",

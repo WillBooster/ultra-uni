@@ -553,6 +553,73 @@ fn optional_punctuation_and_quote_styles_match_without_merging_distinct_construc
     );
     assert_eq!(
         exact(
+            "a.py",
+            "result = compute(thing[index, other,], alpha)\n",
+            "b.py",
+            "result = compute(thing[index, other], alpha)\n",
+        ),
+        1
+    );
+    assert_eq!(
+        exact(
+            "a.py",
+            "result = compute(thing[index,], alpha, beta)\n",
+            "b.py",
+            "result = compute(thing[index], alpha, beta)\n",
+        ),
+        0
+    );
+    assert_eq!(
+        exact(
+            "a.rs",
+            "fn f(x: usize) -> usize { let value = { calculate(x) }; value }\n",
+            "b.rs",
+            "fn f(x: usize) -> usize { let value = { calculate(x); }; value }\n",
+        ),
+        0
+    );
+    assert_eq!(
+        exact(
+            "a.rs",
+            "fn f() { let out = quote!((#(#inner,)*)); select!(value,); }\n",
+            "b.rs",
+            "fn f() { let out = quote!((#(#inner)*)); select!(value,); }\n",
+        ),
+        0
+    );
+    assert_eq!(
+        exact(
+            "a.rs",
+            "fn f() { let out = compute(1, 2); select!(value,); }\n",
+            "b.rs",
+            "fn f() { let out = compute(1, 2); select!(value); }\n",
+        ),
+        0
+    );
+    assert_eq!(
+        exact(
+            "a.ts",
+            "function f(): [string] { const out: [string] = ['a']; return out; }\n",
+            "b.ts",
+            "function f(): [string,] { const out: [string,] = ['a']; return out; }\n",
+        ),
+        1
+    );
+    assert_eq!(
+        exact("a.ts", "if (ok) return 1\n", "b.ts", "if (ok); return 1\n",),
+        0
+    );
+    assert_eq!(
+        exact(
+            "a.ts",
+            "while (ok) step()\n",
+            "b.ts",
+            "while (ok); step()\n",
+        ),
+        0
+    );
+    assert_eq!(
+        exact(
             "a.js",
             "const slots = build([,], extra);\n",
             "b.js",
