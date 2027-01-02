@@ -40,7 +40,7 @@ impl<'a> Frame<'a> {
         if child.is_extra() {
             return;
         }
-        if self.directive_prologue && child.kind() != "{" {
+        if self.directive_prologue && !matches!(child.kind(), "{" | "hash_bang_line") {
             self.directive_prologue = child.kind() == "expression_statement"
                 && first_code_child(child).is_some_and(|expr| expr.kind() == "string");
         }

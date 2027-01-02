@@ -496,14 +496,7 @@ fn exact_copies_have_equal_sizes() {
 
 #[test]
 fn optional_punctuation_and_quote_styles_match_without_merging_distinct_constructs() {
-    let options = CloneOptions {
-        min_tokens: 6,
-        min_similarity: 100,
-        ..CloneOptions::default()
-    };
-    let exact = |path_a: &str, a: &str, path_b: &str, b: &str| {
-        find_with(&[(path_a, a), (path_b, b)], options).len()
-    };
+    let exact = exact_pair_count;
 
     assert_eq!(
         exact(
@@ -618,6 +611,11 @@ fn optional_punctuation_and_quote_styles_match_without_merging_distinct_construc
         ),
         0
     );
+}
+
+#[test]
+fn plain_string_quote_styles_preserve_directives_escapes_and_interpolations() {
+    let exact = exact_pair_count;
     assert_eq!(
         exact(
             "a.py",
@@ -651,6 +649,15 @@ fn optional_punctuation_and_quote_styles_match_without_merging_distinct_construc
             "function f() { \"use strict\"; return 1; }\n",
             "b.js",
             "function f() { `use strict`; return 1; }\n",
+        ),
+        0
+    );
+    assert_eq!(
+        exact(
+            "a.js",
+            "#!/usr/bin/env node\n\"use strict\";\nx = a + b;\n",
+            "b.js",
+            "#!/usr/bin/env node\n`use strict`;\nx = a + b;\n",
         ),
         0
     );
@@ -735,6 +742,18 @@ fn optional_punctuation_and_quote_styles_match_without_merging_distinct_construc
         ),
         0
     );
+}
+
+fn exact_pair_count(path_a: &str, a: &str, path_b: &str, b: &str) -> usize {
+    find_with(
+        &[(path_a, a), (path_b, b)],
+        CloneOptions {
+            min_tokens: 6,
+            min_similarity: 100,
+            ..CloneOptions::default()
+        },
+    )
+    .len()
 }
 
 #[test]
