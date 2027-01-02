@@ -663,6 +663,24 @@ fn plain_string_quote_styles_preserve_directives_escapes_and_interpolations() {
     );
     assert_eq!(
         exact(
+            "a.tsx",
+            "export const View = () => <input placeholder=\"hello\" title={'a\\'b'} />;\n",
+            "b.tsx",
+            "export const View = () => <input placeholder='hello' title={\"a'b\"} />;\n",
+        ),
+        1
+    );
+    assert_eq!(
+        exact(
+            "a.tsx",
+            "export const View = () => <input placeholder=\"What\\'s new?\" />;\n",
+            "b.tsx",
+            "export const View = () => <input placeholder=\"What's new?\" />;\n",
+        ),
+        0
+    );
+    assert_eq!(
+        exact(
             "a.php",
             "<?php $out = str_replace(\"'\", \"\\'\", readline());\n",
             "b.php",

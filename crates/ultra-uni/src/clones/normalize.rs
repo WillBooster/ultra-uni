@@ -168,7 +168,7 @@ pub(super) fn normalize_plain_string(
     }
     Some(unescape_plain_string(
         inner,
-        escape_mode(quotes, quote),
+        escape_mode(quotes, quote, ancestors),
         directive,
     ))
 }
@@ -290,10 +290,16 @@ enum EscapeMode {
     BothQuotes,
     RawSingle,
     PhpDouble,
+    Verbatim,
 }
 
-fn escape_mode(quotes: StringQuotes, quote: u8) -> EscapeMode {
+fn escape_mode(quotes: StringQuotes, quote: u8, ancestors: &[Frame]) -> EscapeMode {
     match (quotes, quote) {
+        (StringQuotes::JavaScript, _)
+            if ancestors.last().is_some_and(|p| p.kind == "jsx_attribute") =>
+        {
+            EscapeMode::Verbatim
+        }
         (StringQuotes::JavaScript, _) => EscapeMode::JavaScript,
         (StringQuotes::Ruby | StringQuotes::Php, b'\'') => EscapeMode::RawSingle,
         (StringQuotes::Php, _) => EscapeMode::PhpDouble,
@@ -303,6 +309,9 @@ fn escape_mode(quotes: StringQuotes, quote: u8) -> EscapeMode {
 
 fn unescape_plain_string(inner: &str, mode: EscapeMode, directive: bool) -> String {
     let prefix = if directive { "directive:\"" } else { "\"" };
+    if mode == EscapeMode::Verbatim {
+        return format!("{prefix}{}\"", inner.replace('\\', "\\\\"));
+    }
     let mut out = String::with_capacity(inner.len() + prefix.len() + 4);
     out.push_str(prefix);
     let mut chars = inner.chars();
