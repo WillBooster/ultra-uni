@@ -753,8 +753,8 @@ dependencies = [
 
 [[package]]
 name = "willbooster-tree-sitter-dunlin"
-version = "0.1.1"
-source = "git+https://github.com/WillBooster/tree-sitter-dunlin?tag=v0.1.1#1cdea03c508cccf8fc452d23e71f3a2226713408"
+version = "0.2.0"
+source = "git+https://github.com/WillBooster/tree-sitter-dunlin?tag=v0.2.0#08283917c34d6f40f3daaca9fec1f0cf8821553f"
 dependencies = [
  "cc",
  "tree-sitter-language",
